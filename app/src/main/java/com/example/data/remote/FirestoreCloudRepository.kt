@@ -37,7 +37,7 @@ class FirestoreCloudRepository(
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     companion object {
-        const val BOOTSTRAP_ADMIN_EMAIL = "abbeb2031@gmail.com"
+        const val BOOTSTRAP_ADMIN_EMAIL = "abbeb2034@gmail.com"
         const val COL_PROFILES = "profiles"
         const val COL_NEIGHBORHOODS = "neighborhoods"
         const val COL_RESIDENTIAL_SQUARES = "residential_squares"
