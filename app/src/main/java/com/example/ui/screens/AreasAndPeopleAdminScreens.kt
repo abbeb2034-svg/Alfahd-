@@ -25,17 +25,23 @@ import com.example.util.SecurityUtils
 @Composable
 fun NeighborhoodsScreen(
     viewModel: MainViewModel,
-    canManage: Boolean
+    canManage: Boolean,
+    initialAction: String? = null
 ) {
     val neighborhoods by viewModel.neighborhoods.collectAsStateWithLifecycle()
     val squares by viewModel.squares.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
-    var showNeighDialog by remember { mutableStateOf(false) }
+    var showNeighDialog by remember(initialAction) { mutableStateOf(initialAction == "neighborhood") }
     var editingNeigh by remember { mutableStateOf<NeighborhoodEntity?>(null) }
     var showSquareDialogForNeighId by remember { mutableStateOf<String?>(null) }
     var editingSquare by remember { mutableStateOf<ResidentialSquareEntity?>(null) }
+    LaunchedEffect(initialAction, neighborhoods) {
+        if (initialAction == "square" && neighborhoods.size == 1) {
+            showSquareDialogForNeighId = neighborhoods.first().id
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
