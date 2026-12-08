@@ -71,12 +71,12 @@ fun IdCardScreen(
                 contentDescription = "البطاقة التعريفية للمواطن ${p.fullName}",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1080f / 660f),
+                    .aspectRatio(1536f / 1024f),
                 contentScale = ContentScale.Fit
             )
         }
         Text(
-            "ملاحظة أمنية: رمز QR يحتوي على المعرّف الداخلي للمواطن فقط (${p.id}).",
+            "رمز QR والباركود يحملان معرّفاً داخلياً فريداً للمواطن نفسه، ولا يحتويان على بياناته الشخصية.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
