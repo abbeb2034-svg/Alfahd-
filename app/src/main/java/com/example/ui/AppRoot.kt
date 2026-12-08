@@ -50,8 +50,17 @@ fun AppRoot() {
         .collectAsStateWithLifecycle(initialValue = auth.currentUser)
 
     val gUser = currentGoogleUser
+    // Local Room authentication is the primary entry path. Google/Firebase is optional
+    // and is used only when a network-backed cloud session is available.
+    val mainViewModel: MainViewModel = viewModel(key = "local_device")
     if (gUser == null) {
-        GoogleAuthGateScreen(onAuthSuccess = {})
+        AuthenticatedAppContent(
+            viewModel = mainViewModel,
+            cloudSyncViewModel = null,
+            googleEmail = null,
+            googleDisplayName = null,
+            isGoogleEmailVerified = false
+        )
         return
     }
 
@@ -74,7 +83,6 @@ fun AppRoot() {
                 }
             }
         )
-        val mainViewModel: MainViewModel = viewModel(key = "local_$uid")
         AuthenticatedAppContent(
             viewModel = mainViewModel,
             cloudSyncViewModel = cloudSyncViewModel,
@@ -88,7 +96,7 @@ fun AppRoot() {
 @Composable
 private fun AuthenticatedAppContent(
     viewModel: MainViewModel,
-    cloudSyncViewModel: CloudSyncViewModel,
+    cloudSyncViewModel: CloudSyncViewModel?,
     googleEmail: String?,
     googleDisplayName: String?,
     isGoogleEmailVerified: Boolean
@@ -146,14 +154,17 @@ private fun AuthenticatedAppContent(
     }
 
     val performCloudSync = {
-        cloudSyncViewModel.syncNow(viewModel.localDb) { msg ->
-            viewModel.showMessage(msg)
+        val cloudSync = cloudSyncViewModel
+        if (cloudSync == null) {
+            viewModel.showMessage("أنت تعمل محلياً؛ ستتم المزامنة عند توفر جلسة اتصال سحابية")
+        } else {
+            cloudSync.syncNow(viewModel.localDb) { msg -> viewModel.showMessage(msg) }
         }
     }
 
     val performGoogleSignOut = {
         viewModel.logout()
-        signOutGoogleAccount(credentialManager, scope)
+        if (cloudSyncViewModel != null) signOutGoogleAccount(credentialManager, scope)
     }
 
     val isAdmin = UserRole.fromDb(user.role) == UserRole.ADMIN
@@ -356,7 +367,8 @@ private fun AuthenticatedAppContent(
                             UsersScreen(
                                 viewModel = viewModel,
                                 onProfileSaved = { savedProfile ->
-                                    cloudSyncViewModel.syncSingleProfile(savedProfile)
+                                    cloudSyncViewModel?.syncSingleProfile(savedProfile)
+                                        ?: viewModel.showMessage("تم الحفظ محلياً وستتم المزامنة عند توفر الاتصال")
                                 }
                             )
                         }
