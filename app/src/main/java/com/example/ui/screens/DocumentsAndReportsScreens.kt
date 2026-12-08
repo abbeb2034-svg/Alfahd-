@@ -102,7 +102,7 @@ fun IdCardScreen(
                         CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PDF", "بطاقة تعريفية: ${p.fullName}") }
-                    OfficialAssetsHelper.shareFile(context, file, "application/pdf", "مشاركة البطاقة PDF")
+                    OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
                 }
             },
             modifier = Modifier.fillMaxWidth().testTag("export_card_pdf_button")
@@ -119,7 +119,7 @@ fun IdCardScreen(
                         CitizenCardGenerator.exportCardPng(context, p, nName, sName, settings)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PNG", "صورة بطاقة: ${p.fullName}") }
-                    OfficialAssetsHelper.shareFile(context, file, "image/png", "مشاركة صورة البطاقة عالية الجودة")
+                    OfficialAssetsHelper.saveFileToPhone(context, file, "image/png")
                 }
             },
             modifier = Modifier.fillMaxWidth().testTag("export_card_png_button")
@@ -202,7 +202,7 @@ fun CitizenFormExportScreen(
                         CitizenFormPdfGenerator.generateSinglePageFormPdf(context, p, nName, sName, docs, settings)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PDF", "استمارة مواطن: ${p.fullName}") }
-                    OfficialAssetsHelper.shareFile(context, file, "application/pdf", "مشاركة استمارة المواطن PDF")
+                    OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
                 }
             },
             modifier = Modifier.fillMaxWidth().testTag("export_citizen_form_pdf_button")
@@ -390,7 +390,7 @@ fun ReportsScreen(
                             Button(
                                 onClick = {
                                     viewModel.exportReportPdf(currentReport, landscape) { file ->
-                                        OfficialAssetsHelper.shareFile(context, file, "application/pdf", "مشاركة الكشف PDF")
+                                        OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
                                     }
                                 },
                                 enabled = !isBusy,
@@ -403,12 +403,7 @@ fun ReportsScreen(
                             Button(
                                 onClick = {
                                     viewModel.exportReportExcel(currentReport, landscape) { file ->
-                                        OfficialAssetsHelper.shareFile(
-                                            context,
-                                            file,
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "مشاركة ملف Excel"
-                                        )
+                                        OfficialAssetsHelper.saveFileToPhone(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                                     }
                                 },
                                 enabled = !isBusy,
