@@ -171,6 +171,7 @@ private fun AuthenticatedAppContent(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
+    var menuExpanded by remember { mutableStateOf(false) }
 
     val topTabs = remember {
         listOf(
@@ -185,6 +186,9 @@ private fun AuthenticatedAppContent(
         currentDest?.hasRoute<HomeRoute>() == true -> "سجل الفهد"
         currentDest?.hasRoute<CitizensRoute>() == true -> "إدارة المواطنين"
         currentDest?.hasRoute<CitizensImportRoute>() == true -> "استيراد المواطنين من إكسل"
+        currentDest?.hasRoute<MissingCitizensRoute>() == true -> "نواقص المواطنين"
+        currentDest?.hasRoute<NewCardsRoute>() == true -> "إصدار بطاقات جديدة"
+        currentDest?.hasRoute<NewFormsRoute>() == true -> "إصدار استمارات جديدة"
         currentDest?.hasRoute<CitizenFormRoute>() == true -> "نموذج بيانات المواطن"
         currentDest?.hasRoute<CitizenDetailRoute>() == true -> "ملف المواطن"
         currentDest?.hasRoute<NeighborhoodsRoute>() == true -> "الحارات والمربعات السكنية"
@@ -220,7 +224,38 @@ private fun AuthenticatedAppContent(
                     canNavigateBack = !isTopLevel,
                     onBack = { navController.popBackStack() },
                     pendingSyncCount = metrics.pendingSyncCount,
-                    onSyncClick = performCloudSync
+                    onSyncClick = performCloudSync,
+                    actions = {
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.testTag("main_sections_menu")) {
+                                Icon(Icons.Filled.Menu, contentDescription = "القائمة الرئيسية")
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                fun go(route: Any) {
+                                    menuExpanded = false
+                                    navController.navigate(route) { launchSingleTop = true }
+                                }
+                                DropdownMenuItem(text = { Text("المواطنون", color = MaterialTheme.colorScheme.primary) }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("قائمة المواطنين") }, onClick = { go(CitizensRoute) })
+                                DropdownMenuItem(text = { Text("إضافة مواطن") }, onClick = { go(CitizenFormRoute(null)) })
+                                DropdownMenuItem(text = { Text("نواقص المواطنين") }, onClick = { go(MissingCitizensRoute) })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("الحارات") }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("إدارة الحارات والمربعات") }, onClick = { go(NeighborhoodsRoute) })
+                                DropdownMenuItem(text = { Text("إضافة حارة جديدة") }, onClick = { go(NeighborhoodsRoute) })
+                                DropdownMenuItem(text = { Text("إضافة مربع جديد") }, onClick = { go(NeighborhoodsRoute) })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("الملفات") }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("التقارير") }, onClick = { go(ReportsRoute) })
+                                DropdownMenuItem(text = { Text("إصدار بطاقات جديدة") }, onClick = { go(NewCardsRoute) })
+                                DropdownMenuItem(text = { Text("إصدار استمارات جديدة") }, onClick = { go(NewFormsRoute) })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("لوحة التحكم") }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("الهوية البصرية") }, onClick = { go(SettingsRoute) })
+                                DropdownMenuItem(text = { Text("المستخدمون") }, onClick = { go(UsersRoute) })
+                            }
+                        }
+                    }
                 )
             },
             bottomBar = {
@@ -313,6 +348,27 @@ private fun AuthenticatedAppContent(
                                 onImportExcel = { navController.navigate(CitizensImportRoute) },
                                 onScanCard = { navController.navigate(CardLookupRoute) },
                                 onSelectCitizen = { id -> navController.navigate(CitizenDetailRoute(id)) }
+                            )
+                        }
+                        composable<MissingCitizensRoute> {
+                            MissingCitizensScreen(viewModel = viewModel, onSelectCitizen = { id ->
+                                navController.navigate(CitizenFormRoute(id))
+                            })
+                        }
+                        composable<NewCardsRoute> {
+                            CitizenDocumentPickerScreen(
+                                viewModel = viewModel,
+                                title = "إصدار بطاقات جديدة",
+                                documentLabel = "البطاقة التعريفية",
+                                onSelectCitizen = { id -> navController.navigate(IdCardRoute(id)) }
+                            )
+                        }
+                        composable<NewFormsRoute> {
+                            CitizenDocumentPickerScreen(
+                                viewModel = viewModel,
+                                title = "إصدار استمارات جديدة",
+                                documentLabel = "الاستمارة الرسمية",
+                                onSelectCitizen = { id -> navController.navigate(CitizenFormExportRoute(id)) }
                             )
                         }
                         composable<CitizensImportRoute> {
