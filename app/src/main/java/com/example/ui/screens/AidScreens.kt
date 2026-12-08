@@ -315,7 +315,7 @@ fun AidDetailScreen(
 
         AlertDialog(
             onDismissRequest = { showAddBeneficiariesDialog = false },
-            title = { Text("اختيار المستفيدين (\${filteredCandidates.size} مطابق)") },
+            title = { Text("اختيار المستفيدين (${filteredCandidates.size} مطابق)") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     OutlinedTextField(
@@ -347,7 +347,7 @@ fun AidDetailScreen(
                                     Checkbox(s.id in selectedSquareIds, onCheckedChange = { checked ->
                                         selectedSquareIds = if (checked) selectedSquareIds + s.id else selectedSquareIds - s.id
                                     })
-                                    Text("\${neighborhoods.firstOrNull { it.id == s.neighborhoodId }?.name.orEmpty()} • \${s.name}")
+                                    Text("${neighborhoods.firstOrNull { it.id == s.neighborhoodId }?.name.orEmpty()} • ${s.name}")
                                 }
                             }
                         }
@@ -373,7 +373,7 @@ fun AidDetailScreen(
                             ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
                                 programs.forEach { aidProgram ->
                                     DropdownMenuItem(
-                                        text = { Text("\${aidProgram.name} • \${aidProgram.distributionDate}") },
+                                        text = { Text("${aidProgram.name} • ${aidProgram.distributionDate}") },
                                         onClick = { historyProgramId = aidProgram.id; expanded = false }
                                     )
                                 }
@@ -385,7 +385,7 @@ fun AidDetailScreen(
                         )
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("المطابقون: \${filteredCandidates.size}")
+                        Text("المطابقون: ${filteredCandidates.size}")
                         TextButton(onClick = { filteredCandidates.forEach { selectedIds[it.id] = true } }) { Text("تحديد النتائج") }
                     }
                     LazyColumn(Modifier.heightIn(max = 190.dp)) {
@@ -398,7 +398,7 @@ fun AidDetailScreen(
                                 Checkbox(checked, onCheckedChange = { selectedIds[citizen.id] = it })
                                 Column(Modifier.weight(1f)) {
                                     Text(citizen.fullName)
-                                    Text("\${citizen.citizenCode} • \${neighborhoods.firstOrNull { it.id == citizen.neighborhoodId }?.name.orEmpty()} / \${squares.firstOrNull { it.id == citizen.squareId }?.name.orEmpty()}", style = MaterialTheme.typography.labelSmall)
+                                    Text("${citizen.citizenCode} • ${neighborhoods.firstOrNull { it.id == citizen.neighborhoodId }?.name.orEmpty()} / ${squares.firstOrNull { it.id == citizen.squareId }?.name.orEmpty()}", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
