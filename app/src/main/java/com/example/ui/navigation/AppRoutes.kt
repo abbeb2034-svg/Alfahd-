@@ -21,3 +21,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object BackupRestoreRoute
 @Serializable data object SettingsRoute
 @Serializable data object AuditLogsRoute
+
+@Serializable data object CardLookupRoute
