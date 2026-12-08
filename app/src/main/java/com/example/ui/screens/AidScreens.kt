@@ -450,6 +450,9 @@ private fun AidCameraScannerDialog(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val previewView = remember {
+        PreviewView(context).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+    }
     val scanner = remember {
         BarcodeScanning.getClient(
             BarcodeScannerOptions.Builder()
@@ -460,25 +463,22 @@ private fun AidCameraScannerDialog(
     val handled = remember { AtomicBoolean(false) }
     val executor = remember { Executors.newSingleThreadExecutor() }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, previewView) {
         val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
-        val listener = Runnable {
-            val provider = cameraProviderFuture.get()
-            val previewView = PreviewView(context).apply {
-                scaleType = PreviewView.ScaleType.FILL_CENTER
-            }
-            val preview = Preview.Builder().build().also {
-                it.setSurfaceProvider(previewView.surfaceProvider)
-            }
-            val analysis = ImageAnalysis.Builder()
-                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                .build()
-            analysis.setAnalyzer(executor) { proxy ->
-                processCameraBarcode(proxy, scanner) { value ->
-                    if (handled.compareAndSet(false, true)) onCode(value)
-                }
-            }
+        cameraProviderFuture.addListener({
             try {
+                val provider = cameraProviderFuture.get()
+                val preview = Preview.Builder().build().also {
+                    it.setSurfaceProvider(previewView.surfaceProvider)
+                }
+                val analysis = ImageAnalysis.Builder()
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .build()
+                analysis.setAnalyzer(executor) { proxy ->
+                    processCameraBarcode(proxy, scanner) { value ->
+                        if (handled.compareAndSet(false, true)) onCode(value)
+                    }
+                }
                 provider.unbindAll()
                 provider.bindToLifecycle(
                     lifecycleOwner,
@@ -487,9 +487,7 @@ private fun AidCameraScannerDialog(
                     analysis
                 )
             } catch (_: Exception) { }
-            previewView.tag = "aid_camera_preview"
-        }
-        cameraProviderFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        }, ContextCompat.getMainExecutor(context))
         onDispose {
             try { ProcessCameraProvider.getInstance(context).get().unbindAll() } catch (_: Exception) { }
             scanner.close()
@@ -503,9 +501,7 @@ private fun AidCameraScannerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 AndroidView(
-                    factory = { ctx ->
-                        PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
-                    },
+                    factory = { previewView },
                     modifier = Modifier.fillMaxWidth().height(320.dp)
                 )
                 Text("وجّه الكاميرا إلى رمز QR أو الباركود. ستُقرأ البطاقة تلقائياً.")
