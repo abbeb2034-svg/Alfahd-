@@ -31,7 +31,7 @@ class SyncWorker(
         // Local-only installations remain fully usable; cloud sync waits for Firebase setup
         // and an authenticated Google session without damaging the local queue.
         if (FirebaseApp.getApps(applicationContext).isEmpty()) return Result.success()
-        if (FirebaseAuth.getInstance().currentUser == null) return Result.success()
+        if (FirebaseAuth.getInstance().currentUser == null) return Result.retry()
 
         return try {
             val summary = FirestoreCloudRepository(applicationContext).syncLocalDatabase(db)
