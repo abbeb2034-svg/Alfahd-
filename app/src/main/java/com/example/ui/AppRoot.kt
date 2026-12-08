@@ -250,7 +250,20 @@ private fun AuthenticatedAppContent(
                     pendingSyncCount = metrics.pendingSyncCount,
                     onSyncClick = performCloudSync,
                     actions = {
-                        Box {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    menuExpanded = false
+                                    navController.navigate(HomeRoute) {
+                                        popUpTo(HomeRoute) { inclusive = false }
+                                        launchSingleTop = true
+                                    }
+                                },
+                                modifier = Modifier.testTag("global_home_button")
+                            ) {
+                                Icon(Icons.Filled.Home, contentDescription = "العودة إلى الرئيسية")
+                            }
+                            Box {
                             IconButton(onClick = { menuExpanded = true }, modifier = Modifier.testTag("main_sections_menu")) {
                                 Icon(Icons.Filled.Menu, contentDescription = "القائمة الرئيسية")
                             }
@@ -277,6 +290,7 @@ private fun AuthenticatedAppContent(
                                 DropdownMenuItem(text = { Text("لوحة التحكم") }, onClick = {}, enabled = false)
                                 DropdownMenuItem(text = { Text("الهوية البصرية") }, onClick = { go(SettingsRoute) })
                                 DropdownMenuItem(text = { Text("المستخدمون") }, onClick = { go(UsersRoute) })
+                            }
                             }
                         }
                     }
