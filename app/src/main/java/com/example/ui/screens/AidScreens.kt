@@ -657,9 +657,7 @@ fun AidDeliveryScreen(
             OutlinedButton(
                 onClick = {
                     viewModel.exportReportExcel(receivedReport, true) { file ->
-                        OfficialAssetsHelper.shareFile(context, file,
-                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            "كشف مستلمي المساعدة Excel")
+                        OfficialAssetsHelper.saveFileToPhone(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                     }
                 },
                 modifier = Modifier.fillMaxWidth().testTag("export_received_aid_excel")
