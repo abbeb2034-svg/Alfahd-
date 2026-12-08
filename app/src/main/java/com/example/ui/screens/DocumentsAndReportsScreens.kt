@@ -19,6 +19,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.*
 import com.example.export.*
@@ -450,5 +453,66 @@ fun ReportsScreen(
                 }
             }
         }
+    }
+}
+
+
+/**
+ * Accepts input from a USB/Bluetooth QR or Code-128 reader operating as a keyboard.
+ * The scanned token is the citizen UUID printed in both symbols.
+ */
+@Composable
+fun CardLookupScreen(
+    viewModel: MainViewModel,
+    onCitizenFound: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("وجّه قارئ QR أو الباركود إلى الرمز الموجود على البطاقة") }
+    var searching by remember { mutableStateOf(false) }
+
+    fun lookup() {
+        val value = token.trim()
+        if (value.isBlank() || searching) return
+        scope.launch {
+            searching = true
+            message = "جارٍ البحث في قاعدة بيانات هذا الجهاز..."
+            try {
+                val person = withContext(Dispatchers.IO) {
+                    viewModel.localDb.personDao().findById(value)
+                }
+                if (person != null && !person.isDeleted) {
+                    message = "تم العثور على المواطن: ${person.fullName}"
+                    onCitizenFound(person.id)
+                } else {
+                    message = "لم يُعثر على مواطن بهذا الرمز على هذا الجهاز. تأكد من المزامنة أو من الرمز."
+                }
+            } catch (e: Exception) {
+                message = "تعذر قراءة سجل المواطن: ${e.localizedMessage ?: "خطأ غير معروف"}"
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("قراءة بطاقة المواطن", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        Text("يدعم قارئ QR أو الباركود المتصل بالهاتف أو الكمبيوتر ويعمل كلوحة مفاتيح. امسح الرمز وسيُفتح ملف المواطن المطابق.")
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it; message = "جاهز لقراءة الرمز" },
+            modifier = Modifier.fillMaxWidth().testTag("citizen_card_scan_input"),
+            label = { Text("الرمز المقروء") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { lookup() })
+        )
+        Button(onClick = { lookup() }, enabled = token.isNotBlank() && !searching, modifier = Modifier.fillMaxWidth()) {
+            Text(if (searching) "جارٍ البحث..." else "جلب بيانات المواطن")
+        }
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
