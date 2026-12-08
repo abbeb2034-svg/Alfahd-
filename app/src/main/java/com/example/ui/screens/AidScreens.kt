@@ -301,12 +301,12 @@ fun AidDetailScreen(
                 "استلم برنامجاً محدداً" -> allDistributions.any { d ->
                     d.personId == citizen.id && d.programId == historyProgramId &&
                     (d.receivedStatus == "استلم" || d.receivedStatus == "تم الاستلام") &&
-                    (historyDate.isBlank() || allProgramsDate(d.programId, historyDate, programs))
+                    (historyDate.isBlank() || programs.firstOrNull { it.id == d.programId }?.distributionDate == historyDate)
                 }
                 "لم يستلم برنامجاً محدداً" -> historyProgramId.isNotBlank() && allDistributions.none { d ->
                     d.personId == citizen.id && d.programId == historyProgramId &&
                     (d.receivedStatus == "استلم" || d.receivedStatus == "تم الاستلام") &&
-                    (historyDate.isBlank() || allProgramsDate(d.programId, historyDate, programs))
+                    (historyDate.isBlank() || programs.firstOrNull { it.id == d.programId }?.distributionDate == historyDate)
                 }
                 else -> true
             }
