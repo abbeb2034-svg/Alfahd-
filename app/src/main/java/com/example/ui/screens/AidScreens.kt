@@ -12,6 +12,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.input.ImeAction
@@ -24,6 +25,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.*
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.viewmodel.MainViewModel
+import com.example.export.ReportTableData
+import com.example.export.OfficialAssetsHelper
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import com.example.util.SecurityUtils
 
 @Composable
@@ -319,6 +325,10 @@ fun AidDeliveryScreen(
     val beneficiaries by viewModel.repo.observeProgramBeneficiaries(programId).collectAsStateWithLifecycle(initialValue = emptyList())
     val distributions by viewModel.repo.observeProgramDistributions(programId).collectAsStateWithLifecycle(initialValue = emptyList())
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val listState = rememberLazyListState()
+    val people by viewModel.repo.peopleFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+    val peopleById = remember(people) { people.associateBy { it.id } }
 
     var scanValue by remember { mutableStateOf("") }
     var person by remember { mutableStateOf<PersonEntity?>(null) }
@@ -390,7 +400,7 @@ fun AidDeliveryScreen(
         item {
             OutlinedTextField(
                 value = scanValue,
-                onValueChange = { scanValue = it },
+                onValueChange = { incoming ->\n                    if (incoming.contains('\\n') || incoming.contains('\\r')) {\n                        scanValue = incoming.trim()\n                        lookupCitizen(incoming.trim())\n                    } else { scanValue = incoming }\n                },
                 modifier = Modifier.fillMaxWidth().testTag("aid_delivery_scan_input"),
                 label = { Text("رمز البطاقة") },
                 placeholder = { Text("وجّه القارئ إلى QR أو الباركود") },
@@ -494,6 +504,52 @@ fun AidDeliveryScreen(
             val notReceived = distributions.count { it.receivedStatus == "لم يستلم" }
             val ineligible = distributions.count { it.receivedStatus == "غير مؤهل" }
             Text("استلم: $received   •   لم يستلم: $notReceived   •   غير مؤهل: $ineligible")
+            val receivedRows = distributions
+                .filter { it.receivedStatus == "استلم" || it.receivedStatus == "تم الاستلام" }
+                .sortedBy { it.receivedAt }
+                .map { d ->
+                    val citizen = peopleById[d.personId]
+                    listOf(
+                        citizen?.fullName ?: "مواطن غير موجود",
+                        citizen?.citizenCode.orEmpty(),
+                        SimpleDateFormat("yyyy/MM/dd HH:mm", Locale("ar")).format(Date(d.receivedAt)),
+                        d.responsibleEmployeeName.ifBlank { "غير محدد" },
+                        d.notes
+                    )
+                }
+            val receivedReport = ReportTableData(
+                title = "كشف المواطنين الذين استلموا المساعدة",
+                subtitle = "${program.name} • عدد المستلمين: $received",
+                headers = listOf("اسم المواطن", "رقم البطاقة", "تاريخ التسليم", "الموظف الذي سلّم", "ملاحظات"),
+                rows = receivedRows
+            )
+            Spacer(Modifier.height(8.dp))
+            Button(
+                onClick = {
+                    viewModel.exportReportPdf(receivedReport, true) { file ->
+                        OfficialAssetsHelper.shareFile(context, file, "application/pdf", "كشف مستلمي المساعدة PDF")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("export_received_aid_pdf")
+            ) {
+                Icon(Icons.Filled.PictureAsPdf, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("إصدار كشف المستلمين PDF")
+            }
+            OutlinedButton(
+                onClick = {
+                    viewModel.exportReportExcel(receivedReport, true) { file ->
+                        OfficialAssetsHelper.shareFile(context, file,
+                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            "كشف مستلمي المساعدة Excel")
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().testTag("export_received_aid_excel")
+            ) {
+                Icon(Icons.Filled.TableView, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("تصدير الكشف Excel")
+            }
         }
     }
 }
