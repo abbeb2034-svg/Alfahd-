@@ -896,6 +896,57 @@ class RegistryRepository(
         dist
     }
 
+    suspend fun saveAidDeliveryStatus(
+        actor: ProfileEntity,
+        programId: String,
+        personId: String,
+        beneficiaryId: String?,
+        quantity: Double,
+        amount: Double,
+        status: String,
+        notes: String
+    ): AidDistributionEntity = withContext(Dispatchers.IO) {
+        require(status in setOf("استلم", "لم يستلم", "غير مؤهل")) { "حالة التسليم غير صحيحة" }
+        val now = System.currentTimeMillis()
+        val existing = db.aidDao().findDistribution(programId, personId)
+        val saved = if (existing == null) {
+            AidDistributionEntity(
+                id = SecurityUtils.newUuid(),
+                programId = programId,
+                beneficiaryId = beneficiaryId,
+                personId = personId,
+                quantityDelivered = if (status == "استلم") quantity else 0.0,
+                amountDelivered = if (status == "استلم") amount else 0.0,
+                receivedStatus = status,
+                receivedAt = now,
+                responsibleEmployeeId = actor.id,
+                responsibleEmployeeName = actor.fullName,
+                notes = notes.trim()
+            ).also { db.aidDao().insertDistributionStrict(it) }
+        } else {
+            existing.copy(
+                beneficiaryId = beneficiaryId ?: existing.beneficiaryId,
+                quantityDelivered = if (status == "استلم") quantity else 0.0,
+                amountDelivered = if (status == "استلم") amount else 0.0,
+                receivedStatus = status,
+                receivedAt = now,
+                responsibleEmployeeId = actor.id,
+                responsibleEmployeeName = actor.fullName,
+                notes = notes.trim(),
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING.dbValue
+            ).also { db.aidDao().updateDistribution(it) }
+        }
+        if (status == "استلم") {
+            db.personDao().updateLastAidDate(personId, SecurityUtils.todayDate())
+            markSyncPending("people", personId)
+        }
+        markSyncPending("aid_distributions", saved.id)
+        recordAudit(actor, if (existing == null) "INSERT" else "UPDATE", "aid_distributions", saved.id,
+            "تسجيل حالة التسليم ($status) للمواطن $personId")
+        saved
+    }
+
     // Settings
     suspend fun saveSettings(actor: ProfileEntity, settings: AppSettingsEntity) =
         withContext(Dispatchers.IO) {
