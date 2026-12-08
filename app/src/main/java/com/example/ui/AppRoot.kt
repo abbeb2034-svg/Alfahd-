@@ -386,8 +386,13 @@ private fun AuthenticatedAppContent(
                             AidDetailScreen(
                                 programId = args.programId,
                                 viewModel = viewModel,
-                                canManageAid = isAdmin || permissions.canManageAid
+                                canManageAid = isAdmin || permissions.canManageAid,
+                                onOpenDelivery = { progId -> navController.navigate(AidDeliveryRoute(progId)) }
                             )
+                        }
+                        composable<AidDeliveryRoute> { entry ->
+                            val args = entry.toRoute<AidDeliveryRoute>()
+                            AidDeliveryScreen(programId = args.programId, viewModel = viewModel)
                         }
                         composable<CardLookupRoute> {
                             CardLookupScreen(
