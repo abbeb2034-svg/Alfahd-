@@ -89,7 +89,7 @@ object DatabaseSeeder {
                         id = adminId,
                         username = "abbeb34",
                         fullName = "مدير النظام الرئيسي",
-                        email = "abbeb2031@gmail.com",
+                        email = "abbeb2034@gmail.com",
                         phone = "770000001",
                         role = UserRole.ADMIN.dbValue,
                         passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
@@ -185,8 +185,7 @@ object DatabaseSeeder {
                     db.profileDao().upsert(
                         legacyAdmin.copy(
                             username = "abbeb34",
-                            email = "abbeb2031@gmail.com",
-                            passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
+                            email = "abbeb2034@gmail.com",
                             updatedAt = System.currentTimeMillis()
                         )
                     )
@@ -194,7 +193,7 @@ object DatabaseSeeder {
             } else if (targetAdmin.email.isBlank() || targetAdmin.email.equals("abbeb2034@gmail.com", ignoreCase = true)) {
                 db.profileDao().upsert(
                     targetAdmin.copy(
-                        email = "abbeb2031@gmail.com",
+                        email = "abbeb2034@gmail.com",
                         updatedAt = System.currentTimeMillis()
                     )
                 )
