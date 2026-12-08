@@ -237,6 +237,40 @@ class RegistryRepository(
         profile
     }
 
+    suspend fun deleteNeighborhood(actor: ProfileEntity, id: String) = withContext(Dispatchers.IO) {
+        requireAdminOrAreaManager(actor)
+        val item = db.neighborhoodDao().findById(id) ?: return@withContext
+        val squares = db.residentialSquareDao().getAllActiveOnce().filter { it.neighborhoodId == id }
+        require(squares.isEmpty()) { "لا يمكن حذف الحارة قبل نقل أو حذف المربعات التابعة لها" }
+        db.neighborhoodDao().softDelete(id)
+        markSyncPending("neighborhoods", id)
+        recordAudit(actor, "DELETE", "neighborhoods", id, "حذف الحارة: ${item.name}")
+    }
+
+    suspend fun deleteResidentialSquare(actor: ProfileEntity, id: String) = withContext(Dispatchers.IO) {
+        requireAdminOrAreaManager(actor)
+        val item = db.residentialSquareDao().findById(id) ?: return@withContext
+        val hasPeople = db.personDao().getAllActiveOnce().any { it.squareId == id }
+        require(!hasPeople) { "لا يمكن حذف المربع لوجود مواطنين مرتبطين به. انقل المواطنين أولاً" }
+        db.residentialSquareDao().softDelete(id)
+        markSyncPending("residential_squares", id)
+        recordAudit(actor, "DELETE", "residential_squares", id, "حذف المربع السكني: ${item.name}")
+    }
+
+    suspend fun deactivateUser(actor: ProfileEntity, id: String) = withContext(Dispatchers.IO) {
+        val perms = parsePermissions(actor)
+        if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canManageUsers) {
+            throw SecurityException("لا تملك صلاحية إدارة المستخدمين")
+        }
+        require(id != actor.id) { "لا يمكنك حذف أو تعطيل حسابك الحالي" }
+        val target = db.profileDao().findById(id) ?: return@withContext
+        require(UserRole.fromDb(target.role) != UserRole.ADMIN) { "لا يمكن حذف حساب مدير النظام" }
+        val updated = target.copy(isActive = false, updatedAt = System.currentTimeMillis(), syncStatus = SyncStatus.PENDING.dbValue, syncVersion = target.syncVersion + 1)
+        db.profileDao().upsert(updated)
+        markSyncPending("profiles", id)
+        recordAudit(actor, "DELETE", "profiles", id, "تعطيل حساب المستخدم: ${target.fullName} (حفظ السجل للمرجعية)")
+    }
+
     // Citizens (People) CRUD + Pagination + Duplicate Prevention
     suspend fun searchPeoplePaged(
         query: String = "",
