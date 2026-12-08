@@ -60,6 +60,11 @@ internal fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
+private fun defaultWebClientId(context: Context): String? {
+    val resourceId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    return if (resourceId == 0) null else context.getString(resourceId).takeIf { it.isNotBlank() }
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -71,9 +76,8 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = defaultWebClientId(context)
+    if (clientId == null) {
         onUnauthenticated()
         return
     }
@@ -114,9 +118,8 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {}
 ) {
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = defaultWebClientId(context)
+    if (clientId == null) {
         onAuthError("إعدادات Google Sign-In غير مكتملة (default_web_client_id مفقود)")
         return
     }
