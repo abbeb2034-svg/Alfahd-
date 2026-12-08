@@ -330,6 +330,9 @@ fun AidDeliveryScreen(
     val listState = rememberLazyListState()
     val people by viewModel.repo.peopleFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val peopleById = remember(people) { people.associateBy { it.id } }
+    LaunchedEffect(person?.id) {
+        if (person != null) listState.animateScrollToItem(2)
+    }
 
     var scanValue by remember { mutableStateOf("") }
     var person by remember { mutableStateOf<PersonEntity?>(null) }
@@ -356,7 +359,6 @@ fun AidDeliveryScreen(
                     scanMessage = "لم يتم العثور على المواطن بهذا الرمز في قاعدة بيانات الجهاز"
                 } else {
                     person = found
-                    listState.animateScrollToItem(2)
                     val old = existingByPerson[found.id]
                     val isBeneficiary = beneficiaryByPerson.containsKey(found.id)
                     selectedStatus = when (old?.receivedStatus) {
