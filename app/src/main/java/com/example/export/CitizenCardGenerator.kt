@@ -265,4 +265,46 @@ object CitizenCardGenerator {
         bmp.recycle()
         return outFile
     }
-}
+
+    /** حفظ البطاقة تلقائياً في مجلد Pictures/سجل الفهد باسم المواطن، مع استبدال النسخة السابقة. */
+    fun saveCardToPhone(context: Context, person: PersonEntity, neighborhoodName: String,
+        squareName: String, settings: AppSettingsEntity?): String {
+        require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "الحفظ التلقائي في المعرض يتطلب Android 10 أو أحدث"
+        }
+        val safeName = person.fullName.trim().replace(Regex("""[\\\\/:*?"<>|]"""), "_")
+            .ifBlank { person.citizenCode }
+        val displayName = "$safeName.png"
+        val resolver = context.contentResolver
+        val collection = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        resolver.query(collection, arrayOf(MediaStore.Images.Media._ID),
+            "${MediaStore.Images.Media.DISPLAY_NAME}=? AND ${MediaStore.Images.Media.RELATIVE_PATH}=?",
+            arrayOf(displayName, "Pictures/سجل الفهد/"), null)?.use { cursor ->
+            while (cursor.moveToNext()) {
+                resolver.delete(android.content.ContentUris.withAppendedId(collection, cursor.getLong(0)), null, null)
+            }
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/سجل الفهد")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(collection, values) ?: error("تعذر إنشاء ملف البطاقة في الهاتف")
+        try {
+            val bitmap = renderCardBitmap(context, person, neighborhoodName, squareName, settings)
+            try {
+                resolver.openOutputStream(uri, "w")?.use { output ->
+                    check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "تعذر حفظ صورة البطاقة" }
+                } ?: error("تعذر فتح ملف البطاقة")
+            } finally { bitmap.recycle() }
+            resolver.update(uri, ContentValues().apply {
+                put(MediaStore.Images.Media.IS_PENDING, 0)
+            }, null, null)
+            return displayName
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+    }
+}\n
