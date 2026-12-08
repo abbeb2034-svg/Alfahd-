@@ -84,6 +84,9 @@ interface ResidentialSquareDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<ResidentialSquareEntity>)
 
+    @Query("UPDATE residential_squares SET isDeleted = 1, updatedAt = :ts, syncStatus = 'Pending' WHERE id = :id")
+    suspend fun softDelete(id: String, ts: Long = System.currentTimeMillis())
+
     @Query("SELECT COUNT(*) FROM residential_squares WHERE isDeleted = 0")
     fun observeCount(): Flow<Int>
 }
