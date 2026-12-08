@@ -353,18 +353,22 @@ fun AidDeliveryScreen(
                 val found = withContext(Dispatchers.IO) { viewModel.localDb.personDao().findById(token) }
                 if (found == null || found.isDeleted) {
                     scanMessage = "لم يتم العثور على المواطن بهذا الرمز في قاعدة بيانات الجهاز"
-                } else if (!beneficiaryByPerson.containsKey(found.id)) {
-                    scanMessage = "المواطن: ${found.fullName} — غير مدرج ضمن مستفيدي هذا البرنامج"
-                    person = found
                 } else {
                     person = found
                     val old = existingByPerson[found.id]
+                    val isBeneficiary = beneficiaryByPerson.containsKey(found.id)
                     selectedStatus = when (old?.receivedStatus) {
                         "لم يستلم", "غير مؤهل" -> old.receivedStatus
-                        else -> "استلم"
+                        "تم الاستلام", "استلم" -> "استلم"
+                        else -> if (isBeneficiary) "استلم" else "غير مؤهل"
                     }
+                    if (!isBeneficiary && selectedStatus != "غير مؤهل") selectedStatus = "غير مؤهل"
                     notes = old?.notes.orEmpty()
-                    scanMessage = if (old == null) "تم العثور على المواطن وهو ضمن قائمة المستفيدين" else "سبق تسجيل حالة لهذا المواطن؛ يمكنك تحديثها"
+                    scanMessage = when {
+                        old != null -> "سبق تسجيل حالة لهذا المواطن؛ يمكنك تحديثها"
+                        isBeneficiary -> "تم العثور على المواطن وهو ضمن قائمة المستفيدين"
+                        else -> "تم العثور على المواطن لكنه غير مدرج ضمن المستفيدين؛ يمكنك تسجيله كغير مؤهل مع الملاحظات"
+                    }
                 }
             } catch (e: Exception) {
                 scanMessage = "تعذر البحث: ${e.localizedMessage ?: "خطأ غير معروف"}"
@@ -429,51 +433,66 @@ fun AidDeliveryScreen(
                         Text("رقم البطاقة: ${citizen.citizenCode}")
                         Text("رقم الهوية: ${citizen.nationalId.ifBlank { "غير مسجل" }}")
                         if (beneficiary == null) {
-                            Text("هذا المواطن غير مضاف إلى قائمة مستفيدي البرنامج، لذلك لا يمكن تسجيل التسليم له.", color = MaterialTheme.colorScheme.error)
-                        } else {
-                            Divider()
-                            Text("حالة التسليم", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                            listOf("استلم", "لم يستلم", "غير مؤهل").forEach { option ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().clickable { selectedStatus = option }.padding(vertical = 3.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    RadioButton(selected = selectedStatus == option, onClick = { selectedStatus = option })
-                                    Text(option, style = MaterialTheme.typography.bodyLarge)
-                                }
-                            }
-                            OutlinedTextField(
-                                value = notes,
-                                onValueChange = { notes = it },
-                                modifier = Modifier.fillMaxWidth().testTag("aid_delivery_notes"),
-                                label = { Text("ملاحظات") },
-                                minLines = 2,
-                                maxLines = 4
+                            Text(
+                                "هذا المواطن غير مدرج في قائمة المستفيدين. يمكن تسجيله «غير مؤهل» فقط، مع توضيح السبب في الملاحظات.",
+                                color = MaterialTheme.colorScheme.error
                             )
-                            Button(
-                                onClick = {
-                                    viewModel.saveAidDeliveryStatus(
-                                        programId = program.id,
-                                        personId = citizen.id,
-                                        beneficiaryId = beneficiary.id,
-                                        qty = beneficiary.allocatedQuantity,
-                                        amount = beneficiary.allocatedAmount,
-                                        status = selectedStatus,
-                                        notes = notes
-                                    ) {
-                                        savedMessage = "تم حفظ حالة ${selectedStatus} للمواطن ${citizen.fullName}"
-                                    }
-                                },
-                                modifier = Modifier.fillMaxWidth().testTag("save_aid_delivery_status")
+                        }
+                        Divider()
+                        Text("حالة التسليم", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        listOf("استلم", "لم يستلم", "غير مؤهل").forEach { option ->
+                            val allowed = beneficiary != null || option == "غير مؤهل"
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .clickable(enabled = allowed) { selectedStatus = option }
+                                    .padding(vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Filled.Save, contentDescription = null)
-                                Spacer(Modifier.width(8.dp))
-                                Text("حفظ نتيجة التسليم")
+                                Checkbox(
+                                    checked = selectedStatus == option,
+                                    enabled = allowed,
+                                    onCheckedChange = { checked -> if (checked && allowed) selectedStatus = option }
+                                )
+                                Text(
+                                    option,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = if (allowed) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                                )
                             }
-                            savedMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
-                            existingByPerson[citizen.id]?.let { old ->
-                                Text("آخر تسجيل: ${old.receivedStatus} • ${old.responsibleEmployeeName}", style = MaterialTheme.typography.bodySmall)
-                            }
+                        }
+                        OutlinedTextField(
+                            value = notes,
+                            onValueChange = { notes = it },
+                            modifier = Modifier.fillMaxWidth().testTag("aid_delivery_notes"),
+                            label = { Text("ملاحظات") },
+                            placeholder = { Text("سبب عدم الاستلام أو عدم الأهلية أو أي ملاحظة") },
+                            minLines = 2,
+                            maxLines = 4
+                        )
+                        Button(
+                            onClick = {
+                                viewModel.saveAidDeliveryStatus(
+                                    programId = program.id,
+                                    personId = citizen.id,
+                                    beneficiaryId = beneficiary?.id,
+                                    qty = if (selectedStatus == "استلم") beneficiary?.allocatedQuantity ?: 0.0 else 0.0,
+                                    amount = if (selectedStatus == "استلم") beneficiary?.allocatedAmount ?: 0.0 else 0.0,
+                                    status = selectedStatus,
+                                    notes = notes
+                                ) {
+                                    savedMessage = "تم حفظ حالة ${selectedStatus} للمواطن ${citizen.fullName}"
+                                }
+                            },
+                            enabled = beneficiary != null || selectedStatus == "غير مؤهل",
+                            modifier = Modifier.fillMaxWidth().testTag("save_aid_delivery_status")
+                        ) {
+                            Icon(Icons.Filled.Save, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("حفظ نتيجة التسليم")
+                        }
+                        savedMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                        existingByPerson[citizen.id]?.let { old ->
+                            Text("آخر تسجيل: ${old.receivedStatus} • ${old.responsibleEmployeeName}", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
