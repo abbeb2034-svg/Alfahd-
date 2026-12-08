@@ -7,6 +7,11 @@ on:
 permissions:
   contents: write
 
+# Avoid parallel builds racing to create different debug signing keys.
+concurrency:
+  group: sijil-alfahd-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -26,14 +31,39 @@ jobs:
         with:
           gradle-version: '9.3.1'
 
-      - name: Restore debug keystore for CI build
+      # Cache a stable DEBUG key across CI runs. This is not a release/upload key.
+      - name: Restore stable debug signing key
+        id: debug-key
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: sijil-alfahd-debug-keystore-v1-${{ runner.os }}
+
+      - name: Create debug signing key when cache is empty
+        if: steps.debug-key.outputs.cache-hit != 'true'
         run: |
-          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          fi
+          keytool -genkeypair -v \
+            -keystore debug.keystore \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+      - name: Verify debug signing key
+        run: |
+          test -s debug.keystore
+          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
+
+      - name: Verify APK output
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -41,6 +71,7 @@ jobs:
           name: sijil-alfahd-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 30
 
       - name: Publish Direct APK Download in GitHub Releases
         env:
@@ -53,5 +84,5 @@ jobs:
           else
             gh release create latest-apk sijil-alfahd-debug.apk \
               --title "سجل الفهد - أحدث نسخة APK" \
-              --notes "نسخة Android APK مبنية تلقائياً من المشروع."
+              --notes "نسخة Android Debug تجريبية مبنية تلقائياً من المشروع."
           fi
