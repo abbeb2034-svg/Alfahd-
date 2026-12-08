@@ -562,36 +562,6 @@ fun AidDeliveryScreen(
         if (granted) showCameraScanner = true
         else scanMessage = "يلزم السماح باستخدام الكاميرا لمسح البطاقة"
     }
-    val galleryLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.GetContent()
-    ) { uri: Uri? ->
-        if (uri != null) {
-            scanMessage = "جارٍ قراءة الرمز من الصورة..."
-            try {
-                val image = InputImage.fromFilePath(context, uri)
-                val imageScanner = BarcodeScanning.getClient(
-                    BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS).build()
-                )
-                imageScanner.process(image)
-                    .addOnSuccessListener { codes ->
-                        val value = codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
-                        if (value.isNullOrBlank()) scanMessage = "لم يتم العثور على QR أو باركود في الصورة"
-                        else {
-                            scanValue = value
-                            lookupCitizen(value)
-                        }
-                        imageScanner.close()
-                    }
-                    .addOnFailureListener {
-                        scanMessage = "تعذرت قراءة الرمز من الصورة"
-                        imageScanner.close()
-                    }
-            } catch (_: Exception) {
-                scanMessage = "تعذر فتح الصورة المحددة"
-            }
-        }
-    }
-
     val beneficiaryByPerson = remember(beneficiaries) { beneficiaries.associateBy { it.personId } }
     val existingByPerson = remember(distributions) { distributions.associateBy { it.personId } }
 
@@ -628,6 +598,36 @@ fun AidDeliveryScreen(
                 scanMessage = "تعذر البحث: ${e.localizedMessage ?: "خطأ غير معروف"}"
             } finally {
                 scanning = false
+            }
+        }
+    }
+
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scanMessage = "جارٍ قراءة الرمز من الصورة..."
+            try {
+                val image = InputImage.fromFilePath(context, uri)
+                val imageScanner = BarcodeScanning.getClient(
+                    BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS).build()
+                )
+                imageScanner.process(image)
+                    .addOnSuccessListener { codes ->
+                        val value = codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                        if (value.isNullOrBlank()) scanMessage = "لم يتم العثور على QR أو باركود في الصورة"
+                        else {
+                            scanValue = value
+                            lookupCitizen(value)
+                        }
+                        imageScanner.close()
+                    }
+                    .addOnFailureListener {
+                        scanMessage = "تعذرت قراءة الرمز من الصورة"
+                        imageScanner.close()
+                    }
+            } catch (_: Exception) {
+                scanMessage = "تعذر فتح الصورة المحددة"
             }
         }
     }
