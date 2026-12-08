@@ -427,6 +427,32 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun saveAidDeliveryStatus(
+        programId: String,
+        personId: String,
+        beneficiaryId: String?,
+        qty: Double,
+        amount: Double,
+        status: String,
+        notes: String,
+        onSaved: () -> Unit = {}
+    ) {
+        val actor = _currentUser.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repo.saveAidDeliveryStatus(actor, programId, personId, beneficiaryId, qty, amount, status, notes)
+                SyncWorker.scheduleImmediateOnConnect(getApplication())
+                _snackbarMessage.value = "تم حفظ حالة التسليم: $status"
+                onSaved()
+            } catch (e: Exception) {
+                _snackbarMessage.value = e.message ?: "تعذر حفظ حالة التسليم"
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun saveSettings(updated: AppSettingsEntity) {
         val actor = _currentUser.value ?: return
         viewModelScope.launch {
