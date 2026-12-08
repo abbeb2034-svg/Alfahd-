@@ -476,8 +476,10 @@ fun UsersScreen(
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val actorIsAdmin = currentUser?.let { UserRole.fromDb(it.role) == UserRole.ADMIN } ?: false
+    val actorCanManageUsers = actorIsAdmin || (currentUser?.let { viewModel.repo.parsePermissions(it).canManageUsers } == true)
     var showDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<ProfileEntity?>(null) }
+    var deleteProfileTarget by remember { mutableStateOf<ProfileEntity?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -522,14 +524,22 @@ fun UsersScreen(
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
-                            IconButton(
-                                onClick = {
-                                    editingProfile = prof
-                                    showDialog = true
-                                },
-                                modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_user_${prof.username}")
-                            ) {
-                                Icon(Icons.Filled.Edit, contentDescription = "تعديل المستخدم والصلاحيات")
+                            if (actorCanManageUsers && UserRole.fromDb(prof.role) != UserRole.ADMIN) {
+                                IconButton(
+                                    onClick = {
+                                        editingProfile = prof
+                                        showDialog = true
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_user_${prof.username}")
+                                ) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "تعديل المستخدم والصلاحيات")
+                                }
+                                IconButton(
+                                    onClick = { deleteProfileTarget = prof },
+                                    modifier = Modifier.testTag("delete_user_${prof.username}")
+                                ) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "حذف المستخدم", tint = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                         if (activeBadges.isNotEmpty()) {
@@ -550,6 +560,7 @@ fun UsersScreen(
             }
         }
 
+        if (actorCanManageUsers) {
         ExtendedFloatingActionButton(
             onClick = {
                 editingProfile = null
@@ -561,6 +572,21 @@ fun UsersScreen(
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
                 .testTag("add_user_fab")
+        )
+        }
+    }
+
+    deleteProfileTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteProfileTarget = null },
+            title = { Text("تأكيد حذف المستخدم") },
+            text = { Text("سيتم تعطيل حساب «${target.fullName}» ومنعه من تسجيل الدخول، مع الاحتفاظ بسجله وسجل عملياته. هل تريد المتابعة؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deactivateUser(target.id) { deleteProfileTarget = null }
+                }) { Text("تعطيل الحساب", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteProfileTarget = null }) { Text("إلغاء") } }
         )
     }
 
