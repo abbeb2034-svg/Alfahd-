@@ -56,6 +56,19 @@ fun IdCardScreen(
     val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt) {
         CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings)
     }
+    val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt) {
+        CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings)
+    }
+    var autoSaveMessage by remember(p.id) { mutableStateOf("جارٍ حفظ نسخة البطاقة في الهاتف...") }
+    LaunchedEffect(p.id, p.updatedAt, nName, sName, settings.updatedAt) {
+        autoSaveMessage = try {
+            withContext(Dispatchers.IO) {
+                CitizenCardGenerator.saveCardToPhone(context, p, nName, sName, settings)
+            }.let { "تم حفظ البطاقة تلقائياً باسم: $it داخل Pictures/سجل الفهد" }
+        } catch (e: Exception) {
+            "تعذر الحفظ التلقائي: ${e.localizedMessage ?: "تحقق من إصدار Android ومساحة الهاتف"}"
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -78,6 +91,7 @@ fun IdCardScreen(
                 contentScale = ContentScale.Fit
             )
         }
+        Text(autoSaveMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Text(
             "رمز QR والباركود يحملان معرّفاً داخلياً فريداً للمواطن نفسه، ولا يحتويان على بياناته الشخصية.",
             style = MaterialTheme.typography.bodySmall,
