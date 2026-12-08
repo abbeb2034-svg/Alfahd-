@@ -14,6 +14,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.*
 import com.example.ui.components.EmptyStateCard
@@ -141,7 +147,8 @@ fun AidProgramsScreen(
 fun AidDetailScreen(
     programId: String,
     viewModel: MainViewModel,
-    canManageAid: Boolean
+    canManageAid: Boolean,
+    onOpenDelivery: (String) -> Unit = {}
 ) {
     val programs by viewModel.aidPrograms.collectAsStateWithLifecycle()
     val program = programs.firstOrNull { it.id == programId }
@@ -178,6 +185,14 @@ fun AidDetailScreen(
                             Spacer(Modifier.width(8.dp))
                             Text("اختيار وإضافة مستفيدين")
                         }
+                    }
+                    Button(
+                        onClick = { onOpenDelivery(program.id) },
+                        modifier = Modifier.fillMaxWidth().testTag("open_aid_delivery_button")
+                    ) {
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("فتح صفحة التسليم ومسح البطاقات")
                     }
                 }
             }
@@ -297,5 +312,176 @@ fun AidDetailScreen(
             },
             dismissButton = { TextButton(onClick = { showAddBeneficiariesDialog = false }) { Text("إغلاق") } }
         )
+    }
+}
+
+
+@Composable
+fun AidDeliveryScreen(
+    programId: String,
+    viewModel: MainViewModel
+) {
+    val programs by viewModel.aidPrograms.collectAsStateWithLifecycle()
+    val program = programs.firstOrNull { it.id == programId }
+    val beneficiaries by viewModel.repo.observeProgramBeneficiaries(programId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val distributions by viewModel.repo.observeProgramDistributions(programId).collectAsStateWithLifecycle(initialValue = emptyList())
+    val scope = rememberCoroutineScope()
+
+    var scanValue by remember { mutableStateOf("") }
+    var person by remember { mutableStateOf<PersonEntity?>(null) }
+    var selectedStatus by remember { mutableStateOf("استلم") }
+    var notes by remember { mutableStateOf("") }
+    var scanMessage by remember { mutableStateOf("امسح رمز QR أو الباركود الموجود على بطاقة المواطن") }
+    var scanning by remember { mutableStateOf(false) }
+    var savedMessage by remember { mutableStateOf<String?>(null) }
+
+    val beneficiaryByPerson = remember(beneficiaries) { beneficiaries.associateBy { it.personId } }
+    val existingByPerson = remember(distributions) { distributions.associateBy { it.personId } }
+
+    fun lookupCitizen() {
+        val token = scanValue.trim()
+        if (token.isBlank() || scanning) return
+        scope.launch {
+            scanning = true
+            person = null
+            savedMessage = null
+            scanMessage = "جارٍ البحث عن المواطن..."
+            try {
+                val found = withContext(Dispatchers.IO) { viewModel.localDb.personDao().findById(token) }
+                if (found == null || found.isDeleted) {
+                    scanMessage = "لم يتم العثور على المواطن بهذا الرمز في قاعدة بيانات الجهاز"
+                } else if (!beneficiaryByPerson.containsKey(found.id)) {
+                    scanMessage = "المواطن: ${found.fullName} — غير مدرج ضمن مستفيدي هذا البرنامج"
+                    person = found
+                } else {
+                    person = found
+                    val old = existingByPerson[found.id]
+                    selectedStatus = when (old?.receivedStatus) {
+                        "لم يستلم", "غير مؤهل" -> old.receivedStatus
+                        else -> "استلم"
+                    }
+                    notes = old?.notes.orEmpty()
+                    scanMessage = if (old == null) "تم العثور على المواطن وهو ضمن قائمة المستفيدين" else "سبق تسجيل حالة لهذا المواطن؛ يمكنك تحديثها"
+                }
+            } catch (e: Exception) {
+                scanMessage = "تعذر البحث: ${e.localizedMessage ?: "خطأ غير معروف"}"
+            } finally {
+                scanning = false
+            }
+        }
+    }
+
+    if (program == null) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        return
+    }
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        contentPadding = PaddingValues(vertical = 16.dp, horizontal = 2.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Card {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("تسليم المساعدة", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                    Text(program.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text("امسح بطاقة كل مواطن لتسجيل نتيجة التسليم لهذا البرنامج.")
+                }
+            }
+        }
+        item {
+            OutlinedTextField(
+                value = scanValue,
+                onValueChange = { scanValue = it },
+                modifier = Modifier.fillMaxWidth().testTag("aid_delivery_scan_input"),
+                label = { Text("رمز البطاقة") },
+                placeholder = { Text("وجّه القارئ إلى QR أو الباركود") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { lookupCitizen() })
+            )
+            Button(
+                onClick = { lookupCitizen() },
+                enabled = scanValue.isNotBlank() && !scanning,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+            ) {
+                Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text(if (scanning) "جارٍ البحث..." else "قراءة البطاقة")
+            }
+            Text(scanMessage, modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.secondary)
+        }
+        if (person != null) {
+            val citizen = person!!
+            val beneficiary = beneficiaryByPerson[citizen.id]
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f))
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("بيانات المواطن", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(citizen.fullName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
+                        Text("رقم البطاقة: ${citizen.citizenCode}")
+                        Text("رقم الهوية: ${citizen.nationalId.ifBlank { "غير مسجل" }}")
+                        if (beneficiary == null) {
+                            Text("هذا المواطن غير مضاف إلى قائمة مستفيدي البرنامج، لذلك لا يمكن تسجيل التسليم له.", color = MaterialTheme.colorScheme.error)
+                        } else {
+                            Divider()
+                            Text("حالة التسليم", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            listOf("استلم", "لم يستلم", "غير مؤهل").forEach { option ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().clickable { selectedStatus = option }.padding(vertical = 3.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    RadioButton(selected = selectedStatus == option, onClick = { selectedStatus = option })
+                                    Text(option, style = MaterialTheme.typography.bodyLarge)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = notes,
+                                onValueChange = { notes = it },
+                                modifier = Modifier.fillMaxWidth().testTag("aid_delivery_notes"),
+                                label = { Text("ملاحظات") },
+                                minLines = 2,
+                                maxLines = 4
+                            )
+                            Button(
+                                onClick = {
+                                    viewModel.saveAidDeliveryStatus(
+                                        programId = program.id,
+                                        personId = citizen.id,
+                                        beneficiaryId = beneficiary.id,
+                                        qty = beneficiary.allocatedQuantity,
+                                        amount = beneficiary.allocatedAmount,
+                                        status = selectedStatus,
+                                        notes = notes
+                                    ) {
+                                        savedMessage = "تم حفظ حالة ${selectedStatus} للمواطن ${citizen.fullName}"
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("save_aid_delivery_status")
+                            ) {
+                                Icon(Icons.Filled.Save, contentDescription = null)
+                                Spacer(Modifier.width(8.dp))
+                                Text("حفظ نتيجة التسليم")
+                            }
+                            savedMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
+                            existingByPerson[citizen.id]?.let { old ->
+                                Text("آخر تسجيل: ${old.receivedStatus} • ${old.responsibleEmployeeName}", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        item {
+            Text("ملخص البرنامج", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val received = distributions.count { it.receivedStatus == "استلم" || it.receivedStatus == "تم الاستلام" }
+            val notReceived = distributions.count { it.receivedStatus == "لم يستلم" }
+            val ineligible = distributions.count { it.receivedStatus == "غير مؤهل" }
+            Text("استلم: $received   •   لم يستلم: $notReceived   •   غير مؤهل: $ineligible")
+        }
     }
 }
