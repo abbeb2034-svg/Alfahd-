@@ -192,6 +192,8 @@ private fun AuthenticatedAppContent(
         currentDest?.hasRoute<CitizenFormRoute>() == true -> "نموذج بيانات المواطن"
         currentDest?.hasRoute<CitizenDetailRoute>() == true -> "ملف المواطن"
         currentDest?.hasRoute<NeighborhoodsRoute>() == true -> "الحارات والمربعات السكنية"
+        currentDest?.hasRoute<AddNeighborhoodRoute>() == true -> "إضافة حارة جديدة"
+        currentDest?.hasRoute<AddSquareRoute>() == true -> "إضافة مربع جديد"
         currentDest?.hasRoute<AqilsRoute>() == true -> "إدارة عقال الحارات"
         currentDest?.hasRoute<RepresentativesRoute>() == true -> "إدارة مندوبي المربعات"
         currentDest?.hasRoute<UsersRoute>() == true -> "المستخدمون والصلاحيات"
@@ -203,7 +205,7 @@ private fun AuthenticatedAppContent(
         currentDest?.hasRoute<ReportsRoute>() == true -> "الكشوفات والتقارير"
         currentDest?.hasRoute<SearchFilterRoute>() == true -> "البحث والتصفية"
         currentDest?.hasRoute<BackupRestoreRoute>() == true -> "النسخ الاحتياطي والاستعادة"
-        currentDest?.hasRoute<SettingsRoute>() == true -> "إعدادات التطبيق"
+        currentDest?.hasRoute<SettingsRoute>() == true -> "الهوية البصرية والإعدادات"
         currentDest?.hasRoute<AuditLogsRoute>() == true -> "سجل العمليات"
         else -> "سجل الفهد"
     }
@@ -242,8 +244,8 @@ private fun AuthenticatedAppContent(
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("الحارات") }, onClick = {}, enabled = false)
                                 DropdownMenuItem(text = { Text("إدارة الحارات والمربعات") }, onClick = { go(NeighborhoodsRoute) })
-                                DropdownMenuItem(text = { Text("إضافة حارة جديدة") }, onClick = { go(NeighborhoodsRoute) })
-                                DropdownMenuItem(text = { Text("إضافة مربع جديد") }, onClick = { go(NeighborhoodsRoute) })
+                                DropdownMenuItem(text = { Text("إضافة حارة جديدة") }, onClick = { go(AddNeighborhoodRoute) })
+                                DropdownMenuItem(text = { Text("إضافة مربع جديد") }, onClick = { go(AddSquareRoute) })
                                 HorizontalDivider()
                                 DropdownMenuItem(text = { Text("الملفات") }, onClick = {}, enabled = false)
                                 DropdownMenuItem(text = { Text("التقارير") }, onClick = { go(ReportsRoute) })
@@ -414,6 +416,12 @@ private fun AuthenticatedAppContent(
                                 viewModel = viewModel,
                                 canManage = isAdmin || permissions.canManageAreas
                             )
+                        }
+                        composable<AddNeighborhoodRoute> {
+                            NeighborhoodsScreen(viewModel = viewModel, canManage = isAdmin || permissions.canManageAreas, initialAction = "neighborhood")
+                        }
+                        composable<AddSquareRoute> {
+                            NeighborhoodsScreen(viewModel = viewModel, canManage = isAdmin || permissions.canManageAreas, initialAction = "square")
                         }
                         composable<AqilsRoute> {
                             AqilsScreen(viewModel = viewModel)
