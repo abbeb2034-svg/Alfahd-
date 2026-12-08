@@ -37,6 +37,8 @@ fun NeighborhoodsScreen(
     var editingNeigh by remember { mutableStateOf<NeighborhoodEntity?>(null) }
     var showSquareDialogForNeighId by remember { mutableStateOf<String?>(null) }
     var editingSquare by remember { mutableStateOf<ResidentialSquareEntity?>(null) }
+    var deleteNeighborhoodTarget by remember { mutableStateOf<NeighborhoodEntity?>(null) }
+    var deleteSquareTarget by remember { mutableStateOf<ResidentialSquareEntity?>(null) }
     LaunchedEffect(initialAction, neighborhoods) {
         if (initialAction == "square" && neighborhoods.size == 1) {
             showSquareDialogForNeighId = neighborhoods.first().id
@@ -88,6 +90,10 @@ fun NeighborhoodsScreen(
                                 ) {
                                     Icon(Icons.Filled.Edit, contentDescription = "تعديل الحارة")
                                 }
+                                IconButton(
+                                    onClick = { deleteNeighborhoodTarget = neigh },
+                                    modifier = Modifier.testTag("delete_neighborhood_${neigh.id}")
+                                ) { Icon(Icons.Filled.Delete, contentDescription = "حذف الحارة", tint = MaterialTheme.colorScheme.error) }
                             }
                         }
 
@@ -139,6 +145,12 @@ fun NeighborhoodsScreen(
                                         ) {
                                             Icon(Icons.Filled.Edit, contentDescription = "تعديل المربع", modifier = Modifier.size(18.dp))
                                         }
+                                        IconButton(
+                                            onClick = { deleteSquareTarget = sq },
+                                            modifier = Modifier.testTag("delete_square_${sq.id}")
+                                        ) {
+                                            Icon(Icons.Filled.Delete, contentDescription = "حذف المربع", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                        }
                                     }
                                 }
                             }
@@ -176,6 +188,33 @@ fun NeighborhoodsScreen(
                     .testTag("add_neighborhood_fab")
             )
         }
+    }
+
+    deleteNeighborhoodTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteNeighborhoodTarget = null },
+            title = { Text("تأكيد حذف الحارة") },
+            text = { Text("هل تريد حذف الحارة «${target.name}»؟ يجب حذف أو نقل المربعات التابعة لها أولاً.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteNeighborhood(target.id) { deleteNeighborhoodTarget = null }
+                }) { Text("تأكيد الحذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteNeighborhoodTarget = null }) { Text("إلغاء") } }
+        )
+    }
+    deleteSquareTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteSquareTarget = null },
+            title = { Text("تأكيد حذف المربع") },
+            text = { Text("هل تريد حذف المربع «${target.name}»؟ لا يمكن حذفه إذا كان مرتبطاً بمواطنين.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteResidentialSquare(target.id) { deleteSquareTarget = null }
+                }) { Text("تأكيد الحذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteSquareTarget = null }) { Text("إلغاء") } }
+        )
     }
 
     if (showNeighDialog) {
