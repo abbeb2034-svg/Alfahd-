@@ -56,9 +56,6 @@ fun IdCardScreen(
     val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt) {
         CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings)
     }
-    val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt) {
-        CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings)
-    }
     var autoSaveMessage by remember(p.id) { mutableStateOf("جارٍ حفظ نسخة البطاقة في الهاتف...") }
     LaunchedEffect(p.id, p.updatedAt, nName, sName, settings.updatedAt) {
         autoSaveMessage = try {
