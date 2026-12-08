@@ -22,6 +22,9 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsRoute
 @Serializable data object AuditLogsRoute
 
+@Serializable data object MissingCitizensRoute
+@Serializable data object NewCardsRoute
+@Serializable data object NewFormsRoute
 @Serializable data object CardLookupRoute
 
 @Serializable data class AidDeliveryRoute(val programId: String)
