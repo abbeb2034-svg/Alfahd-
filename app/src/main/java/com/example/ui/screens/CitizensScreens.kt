@@ -33,6 +33,7 @@ fun CitizensListScreen(
     canAdd: Boolean,
     onAddCitizen: () -> Unit,
     onImportExcel: () -> Unit = {},
+    onScanCard: () -> Unit = {},
     onSelectCitizen: (String) -> Unit
 ) {
     val citizens by viewModel.pagedCitizens.collectAsStateWithLifecycle()
@@ -80,7 +81,13 @@ fun CitizensListScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                if (canAdd) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    FilledTonalButton(onClick = onScanCard) {
+                        Icon(Icons.Filled.QrCodeScanner, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("قراءة بطاقة")
+                    }
+                    if (canAdd) {
                     FilledTonalButton(
                         onClick = onImportExcel,
                         modifier = Modifier.testTag("import_excel_button")
@@ -88,6 +95,7 @@ fun CitizensListScreen(
                         Icon(Icons.Filled.UploadFile, contentDescription = "رفع ملف إكسل", modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("استيراد إكسل")
+                    }
                     }
                 }
             }
