@@ -74,6 +74,18 @@ fun AppRoot() {
         return
     }
 
+    // A Google user can only exist when FirebaseAuth was initialized. Keep a
+    // defensive local-only fallback so a missing Firebase instance never crashes startup.
+    val firebaseAuth = auth ?: run {
+        AuthenticatedAppContent(
+            viewModel = mainViewModel,
+            cloudSyncViewModel = null,
+            googleEmail = null,
+            googleDisplayName = null,
+            isGoogleEmailVerified = false
+        )
+        return
+    }
     val uid = gUser.uid
     val googleEmail = gUser.email
     key(uid) {
@@ -87,7 +99,7 @@ fun AppRoot() {
                     val databaseId = app.getString(R.string.firestore_database_id)
                     val firestore = FirebaseFirestore.getInstance(databaseId)
                     CloudSyncViewModel(
-                        cloudRepo = FirestoreCloudRepository(firestore, auth),
+                        cloudRepo = FirestoreCloudRepository(firestore, firebaseAuth),
                         currentUserId = uid
                     )
                 }
