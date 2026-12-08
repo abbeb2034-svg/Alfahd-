@@ -1,5 +1,26 @@
 package com.example.ui.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.ImageProxy
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.core.content.ContextCompat
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.google.mlkit.vision.barcode.BarcodeScannerOptions
+import com.google.mlkit.vision.barcode.BarcodeScanning
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.common.InputImage
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -423,6 +444,96 @@ fun AidDetailScreen(
 
 
 @Composable
+private fun AidCameraScannerDialog(
+    onCode: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scanner = remember {
+        BarcodeScanning.getClient(
+            BarcodeScannerOptions.Builder()
+                .setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS)
+                .build()
+        )
+    }
+    val handled = remember { AtomicBoolean(false) }
+    val executor = remember { Executors.newSingleThreadExecutor() }
+
+    DisposableEffect(lifecycleOwner) {
+        val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
+        val listener = Runnable {
+            val provider = cameraProviderFuture.get()
+            val previewView = PreviewView(context).apply {
+                scaleType = PreviewView.ScaleType.FILL_CENTER
+            }
+            val preview = Preview.Builder().build().also {
+                it.setSurfaceProvider(previewView.surfaceProvider)
+            }
+            val analysis = ImageAnalysis.Builder()
+                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                .build()
+            analysis.setAnalyzer(executor) { proxy ->
+                processCameraBarcode(proxy, scanner) { value ->
+                    if (handled.compareAndSet(false, true)) onCode(value)
+                }
+            }
+            try {
+                provider.unbindAll()
+                provider.bindToLifecycle(
+                    lifecycleOwner,
+                    CameraSelector.DEFAULT_BACK_CAMERA,
+                    preview,
+                    analysis
+                )
+            } catch (_: Exception) { }
+            previewView.tag = "aid_camera_preview"
+        }
+        cameraProviderFuture.addListener(listener, ContextCompat.getMainExecutor(context))
+        onDispose {
+            try { ProcessCameraProvider.getInstance(context).get().unbindAll() } catch (_: Exception) { }
+            scanner.close()
+            executor.shutdown()
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("مسح بطاقة المواطن") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                AndroidView(
+                    factory = { ctx ->
+                        PreviewView(ctx).apply { scaleType = PreviewView.ScaleType.FILL_CENTER }
+                    },
+                    modifier = Modifier.fillMaxWidth().height(320.dp)
+                )
+                Text("وجّه الكاميرا إلى رمز QR أو الباركود. ستُقرأ البطاقة تلقائياً.")
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("إغلاق") } }
+    )
+}
+
+private fun processCameraBarcode(
+    proxy: ImageProxy,
+    scanner: com.google.mlkit.vision.barcode.BarcodeScanner,
+    onCode: (String) -> Unit
+) {
+    val mediaImage = proxy.image
+    if (mediaImage == null) {
+        proxy.close()
+        return
+    }
+    val image = InputImage.fromMediaImage(mediaImage, proxy.imageInfo.rotationDegrees)
+    scanner.process(image)
+        .addOnSuccessListener { codes ->
+            codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue?.let(onCode)
+        }
+        .addOnCompleteListener { proxy.close() }
+}
+
+@Composable
 fun AidDeliveryScreen(
     programId: String,
     viewModel: MainViewModel
@@ -448,6 +559,42 @@ fun AidDeliveryScreen(
     var scanMessage by remember { mutableStateOf("امسح رمز QR أو الباركود الموجود على بطاقة المواطن") }
     var scanning by remember { mutableStateOf(false) }
     var savedMessage by remember { mutableStateOf<String?>(null) }
+    var showCameraScanner by remember { mutableStateOf(false) }
+    val cameraPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) showCameraScanner = true
+        else scanMessage = "يلزم السماح باستخدام الكاميرا لمسح البطاقة"
+    }
+    val galleryLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        if (uri != null) {
+            scanMessage = "جارٍ قراءة الرمز من الصورة..."
+            try {
+                val image = InputImage.fromFilePath(context, uri)
+                val imageScanner = BarcodeScanning.getClient(
+                    BarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_ALL_FORMATS).build()
+                )
+                imageScanner.process(image)
+                    .addOnSuccessListener { codes ->
+                        val value = codes.firstOrNull { !it.rawValue.isNullOrBlank() }?.rawValue
+                        if (value.isNullOrBlank()) scanMessage = "لم يتم العثور على QR أو باركود في الصورة"
+                        else {
+                            scanValue = value
+                            lookupCitizen(value)
+                        }
+                        imageScanner.close()
+                    }
+                    .addOnFailureListener {
+                        scanMessage = "تعذرت قراءة الرمز من الصورة"
+                        imageScanner.close()
+                    }
+            } catch (_: Exception) {
+                scanMessage = "تعذر فتح الصورة المحددة"
+            }
+        }
+    }
 
     val beneficiaryByPerson = remember(beneficiaries) { beneficiaries.associateBy { it.personId } }
     val existingByPerson = remember(distributions) { distributions.associateBy { it.personId } }
@@ -489,6 +636,17 @@ fun AidDeliveryScreen(
         }
     }
 
+    if (showCameraScanner) {
+        AidCameraScannerDialog(
+            onCode = { value ->
+                showCameraScanner = false
+                scanValue = value
+                lookupCitizen(value)
+            },
+            onDismiss = { showCameraScanner = false }
+        )
+    }
+
     if (program == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
         return
@@ -528,13 +686,29 @@ fun AidDeliveryScreen(
                 keyboardActions = KeyboardActions(onDone = { lookupCitizen() })
             )
             Button(
-                onClick = { lookupCitizen() },
-                enabled = scanValue.isNotBlank() && !scanning,
+                onClick = {
+                    if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        showCameraScanner = true
+                    } else {
+                        cameraPermissionLauncher.launch(Manifest.permission.CAMERA)
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
             ) {
                 Icon(Icons.Filled.QrCodeScanner, contentDescription = null)
                 Spacer(Modifier.width(8.dp))
-                Text(if (scanning) "جارٍ البحث..." else "قراءة البطاقة")
+                Text("مسح البطاقة بالكاميرا")
+            }
+            OutlinedButton(
+                onClick = { galleryLauncher.launch("image/*") },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Filled.Image, contentDescription = null)
+                Spacer(Modifier.width(8.dp))
+                Text("قراءة الرمز من صورة")
+            }
+            if (scanValue.isNotBlank()) {
+                TextButton(onClick = { lookupCitizen() }, enabled = !scanning) { Text("بحث بالرمز المكتوب") }
             }
             Text(scanMessage, modifier = Modifier.padding(top = 8.dp), color = MaterialTheme.colorScheme.secondary)
         }
