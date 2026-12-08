@@ -351,6 +351,48 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun deleteNeighborhood(id: String, onDone: () -> Unit = {}) {
+        val actor = _currentUser.value ?: return
+        viewModelScope.launch {
+            try {
+                repo.deleteNeighborhood(actor, id)
+                SyncWorker.scheduleImmediateOnConnect(getApplication())
+                _snackbarMessage.value = "تم حذف الحارة مع حفظ أثر العملية"
+                onDone()
+            } catch (e: Exception) {
+                _snackbarMessage.value = e.message ?: "تعذر حذف الحارة"
+            }
+        }
+    }
+
+    fun deleteResidentialSquare(id: String, onDone: () -> Unit = {}) {
+        val actor = _currentUser.value ?: return
+        viewModelScope.launch {
+            try {
+                repo.deleteResidentialSquare(actor, id)
+                SyncWorker.scheduleImmediateOnConnect(getApplication())
+                _snackbarMessage.value = "تم حذف المربع مع حفظ أثر العملية"
+                onDone()
+            } catch (e: Exception) {
+                _snackbarMessage.value = e.message ?: "تعذر حذف المربع"
+            }
+        }
+    }
+
+    fun deactivateUser(id: String, onDone: () -> Unit = {}) {
+        val actor = _currentUser.value ?: return
+        viewModelScope.launch {
+            try {
+                repo.deactivateUser(actor, id)
+                SyncWorker.scheduleImmediateOnConnect(getApplication())
+                _snackbarMessage.value = "تم تعطيل حساب المستخدم وحفظ سجله"
+                onDone()
+            } catch (e: Exception) {
+                _snackbarMessage.value = e.message ?: "تعذر تعطيل المستخدم"
+            }
+        }
+    }
+
     fun saveUser(
         existingId: String?,
         username: String,
