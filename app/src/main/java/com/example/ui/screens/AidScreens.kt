@@ -269,30 +269,136 @@ fun AidDetailScreen(
 
     if (showAddBeneficiariesDialog) {
         val existingBenIds = beneficiaries.map { it.personId }.toSet()
-        val candidates = people.filter { it.id !in existingBenIds }
+        val allCandidates = people.filter { it.id !in existingBenIds }
+        val neighborhoods by viewModel.repo.neighborhoodsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+        val squares by viewModel.repo.squaresFlow.collectAsStateWithLifecycle(initialValue = emptyList())
+        val allDistributions by viewModel.repo.allDistributionsFlow.collectAsStateWithLifecycle(initialValue = emptyList())
         val selectedIds = remember { mutableStateMapOf<String, Boolean>() }
+        var selectedNeighborhoodIds by remember { mutableStateOf(setOf<String>()) }
+        var selectedSquareIds by remember { mutableStateOf(setOf<String>()) }
+        var historyMode by remember { mutableStateOf("الكل") }
+        var historyProgramId by remember { mutableStateOf("") }
+        var historyDate by remember { mutableStateOf("") }
+        var searchName by remember { mutableStateOf("") }
+        var showLocationFilters by remember { mutableStateOf(true) }
+
+        val lastByPerson = remember(allDistributions) {
+            allDistributions.groupBy { it.personId }.mapValues { (_, rows) -> rows.maxByOrNull { it.receivedAt } }
+        }
+        val filteredCandidates = allCandidates.filter { citizen ->
+            val locationMatch =
+                (selectedNeighborhoodIds.isEmpty() || citizen.neighborhoodId in selectedNeighborhoodIds) &&
+                (selectedSquareIds.isEmpty() || citizen.squareId in selectedSquareIds)
+            val q = searchName.trim()
+            val nameMatch = q.isBlank() || citizen.fullName.contains(q, true) ||
+                citizen.citizenCode.contains(q, true) || citizen.nationalId.contains(q, true)
+            val latest = lastByPerson[citizen.id]
+            val latestReceived = latest?.receivedStatus == "استلم" || latest?.receivedStatus == "تم الاستلام"
+            val historyMatch = when (historyMode) {
+                "لم يستلم آخر مساعدة" -> latest == null || !latestReceived
+                "استلم آخر مساعدة" -> latestReceived
+                "لم يستلم أي مساعدة" -> latest == null
+                "استلم برنامجاً محدداً" -> allDistributions.any { d ->
+                    d.personId == citizen.id && d.programId == historyProgramId &&
+                    (d.receivedStatus == "استلم" || d.receivedStatus == "تم الاستلام") &&
+                    (historyDate.isBlank() || allProgramsDate(d.programId, historyDate, programs))
+                }
+                "لم يستلم برنامجاً محدداً" -> historyProgramId.isNotBlank() && allDistributions.none { d ->
+                    d.personId == citizen.id && d.programId == historyProgramId &&
+                    (d.receivedStatus == "استلم" || d.receivedStatus == "تم الاستلام") &&
+                    (historyDate.isBlank() || allProgramsDate(d.programId, historyDate, programs))
+                }
+                else -> true
+            }
+            locationMatch && nameMatch && historyMatch
+        }
 
         AlertDialog(
             onDismissRequest = { showAddBeneficiariesDialog = false },
-            title = { Text("اختيار المستفيدين (${candidates.size} متاح)") },
+            title = { Text("اختيار المستفيدين (\${filteredCandidates.size} مطابق)") },
             text = {
-                if (candidates.isEmpty()) {
-                    Text("جميع المواطنين المسجلين مضافون بالفعل إلى هذا البرنامج.")
-                } else {
-                    LazyColumn(modifier = Modifier.heightIn(max = 340.dp)) {
-                        items(candidates.take(200), key = { it.id }) { p ->
-                            val checked = selectedIds[p.id] == true
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = searchName, onValueChange = { searchName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("بحث بالاسم أو رقم البطاقة أو الهوية") }, singleLine = true
+                    )
+                    TextButton(onClick = { showLocationFilters = !showLocationFilters }) {
+                        Text(if (showLocationFilters) "إخفاء فلاتر الحارات والمربعات" else "اختيار الحارات والمربعات")
+                    }
+                    if (showLocationFilters) {
+                        Text("حدد حارة أو أكثر", style = MaterialTheme.typography.titleSmall)
+                        LazyColumn(Modifier.heightIn(max = 100.dp)) {
+                            items(neighborhoods, key = { it.id }) { n ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(n.id in selectedNeighborhoodIds, onCheckedChange = { checked ->
+                                        selectedNeighborhoodIds = if (checked) selectedNeighborhoodIds + n.id else selectedNeighborhoodIds - n.id
+                                        if (!checked) selectedSquareIds = selectedSquareIds - squares.filter { it.neighborhoodId == n.id }.map { it.id }.toSet()
+                                    })
+                                    Text(n.name)
+                                }
+                            }
+                        }
+                        Text("حدد مربعاً أو أكثر", style = MaterialTheme.typography.titleSmall)
+                        val visibleSquares = squares.filter { selectedNeighborhoodIds.isEmpty() || it.neighborhoodId in selectedNeighborhoodIds }
+                        LazyColumn(Modifier.heightIn(max = 100.dp)) {
+                            items(visibleSquares, key = { it.id }) { s ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Checkbox(s.id in selectedSquareIds, onCheckedChange = { checked ->
+                                        selectedSquareIds = if (checked) selectedSquareIds + s.id else selectedSquareIds - s.id
+                                    })
+                                    Text("\${neighborhoods.firstOrNull { it.id == s.neighborhoodId }?.name.orEmpty()} • \${s.name}")
+                                }
+                            }
+                        }
+                    }
+                    Divider()
+                    Text("الاختيار حسب سجل المساعدات", style = MaterialTheme.typography.titleSmall)
+                    listOf("الكل", "لم يستلم آخر مساعدة", "استلم آخر مساعدة", "لم يستلم أي مساعدة", "استلم برنامجاً محدداً", "لم يستلم برنامجاً محدداً").forEach { mode ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = historyMode == mode, onClick = { historyMode = mode })
+                            Text(mode, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    if (historyMode == "استلم برنامجاً محدداً" || historyMode == "لم يستلم برنامجاً محدداً") {
+                        var expanded by remember { mutableStateOf(false) }
+                        val chosen = programs.firstOrNull { it.id == historyProgramId }
+                        ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
+                            OutlinedTextField(
+                                value = chosen?.name.orEmpty(), onValueChange = {}, readOnly = true,
+                                label = { Text("برنامج المساعدة") },
+                                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded) },
+                                modifier = Modifier.menuAnchor().fillMaxWidth()
+                            )
+                            ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+                                programs.forEach { aidProgram ->
+                                    DropdownMenuItem(
+                                        text = { Text("\${aidProgram.name} • \${aidProgram.distributionDate}") },
+                                        onClick = { historyProgramId = aidProgram.id; expanded = false }
+                                    )
+                                }
+                            }
+                        }
+                        OutlinedTextField(
+                            value = historyDate, onValueChange = { historyDate = it },
+                            label = { Text("تاريخ البرنامج اختياري (كما هو مسجل)") }, singleLine = true
+                        )
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("المطابقون: \${filteredCandidates.size}")
+                        TextButton(onClick = { filteredCandidates.forEach { selectedIds[it.id] = true } }) { Text("تحديد النتائج") }
+                    }
+                    LazyColumn(Modifier.heightIn(max = 190.dp)) {
+                        items(filteredCandidates, key = { it.id }) { citizen ->
+                            val checked = selectedIds[citizen.id] == true
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { selectedIds[p.id] = !checked }
-                                    .padding(vertical = 6.dp),
+                                Modifier.fillMaxWidth().clickable { selectedIds[citizen.id] = !checked }.padding(vertical = 3.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Checkbox(checked = checked, onCheckedChange = { selectedIds[p.id] = it })
-                                Column {
-                                    Text(p.fullName, style = MaterialTheme.typography.bodyMedium)
-                                    Text("${p.citizenCode} • أفراد الأسرة: ${p.familySize}", style = MaterialTheme.typography.labelSmall)
+                                Checkbox(checked, onCheckedChange = { selectedIds[citizen.id] = it })
+                                Column(Modifier.weight(1f)) {
+                                    Text(citizen.fullName)
+                                    Text("\${citizen.citizenCode} • \${neighborhoods.firstOrNull { it.id == citizen.neighborhoodId }?.name.orEmpty()} / \${squares.firstOrNull { it.id == citizen.squareId }?.name.orEmpty()}", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
                         }
@@ -302,12 +408,11 @@ fun AidDetailScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        val picked = selectedIds.filterValues { it }.keys.toList()
-                        if (picked.isNotEmpty()) {
-                            viewModel.addBeneficiaries(program.id, picked, program.defaultQuantity, program.defaultAmount)
-                        }
+                        val picked = selectedIds.filterValues { it }.keys.filter { id -> filteredCandidates.any { it.id == id } }
+                        if (picked.isNotEmpty()) viewModel.addBeneficiaries(program.id, picked, program.defaultQuantity, program.defaultAmount)
                         showAddBeneficiariesDialog = false
-                    }
+                    },
+                    enabled = selectedIds.any { it.value && filteredCandidates.any { citizen -> citizen.id == it.key } }
                 ) { Text("اعتماد المختارين") }
             },
             dismissButton = { TextButton(onClick = { showAddBeneficiariesDialog = false }) { Text("إغلاق") } }
