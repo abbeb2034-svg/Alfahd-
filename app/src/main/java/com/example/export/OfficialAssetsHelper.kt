@@ -183,6 +183,39 @@ object OfficialAssetsHelper {
         return bitmap
     }
 
+    /**
+     * Saves an exported document directly into the public Downloads/سجل الفهد
+     * folder on Android 10+ without asking for storage permission.
+     */
+    fun saveFileToPhone(context: Context, file: File, mimeType: String): String {
+        require(file.exists()) { "ملف التصدير غير موجود" }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            shareFile(context, file, mimeType, "احفظ الملف على الهاتف")
+            return "اختر حفظ إلى الجهاز من قائمة المشاركة"
+        }
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, file.name)
+            put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/سجل الفهد")
+            put(MediaStore.MediaColumns.IS_PENDING, 1)
+        }
+        val collection = MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
+        val uri = resolver.insert(collection, values) ?: error("تعذر إنشاء ملف في مجلد التنزيلات")
+        try {
+            resolver.openOutputStream(uri)?.use { output ->
+                file.inputStream().use { input -> input.copyTo(output) }
+            } ?: error("تعذر فتح ملف الحفظ")
+            val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
+            resolver.update(uri, done, null, null)
+            Toast.makeText(context, "تم حفظ الملف في التنزيلات / سجل الفهد", Toast.LENGTH_LONG).show()
+            return uri.toString()
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+    }
+
     fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
