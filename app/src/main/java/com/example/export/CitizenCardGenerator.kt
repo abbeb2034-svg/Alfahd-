@@ -127,7 +127,7 @@ object CitizenCardGenerator {
             "المربع" to squareName,
             "رقم البطاقة" to person.citizenCode,
             "تاريخ الإصدار" to dateFormat.format(Date(person.createdAt)),
-            "تاريخ الانتهاء" to dateFormat.format(Date(person.createdAt + 365L * 24L * 60L * 60L * 1000L))
+            "تاريخ الانتهاء" to "غير محدد"
         )
         val valueLeft = 446f
         val valueRight = 894f
