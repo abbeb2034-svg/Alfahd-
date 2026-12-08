@@ -2,6 +2,9 @@ package com.example.export
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.content.ContentValues
+import android.os.Build
+import android.provider.MediaStore
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
