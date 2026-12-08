@@ -142,8 +142,6 @@ fun SettingsScreen(
     var gov by remember(settings.defaultGovernorate) { mutableStateOf(settings.defaultGovernorate) }
     var dist by remember(settings.defaultDistrict) { mutableStateOf(settings.defaultDistrict) }
     var landscapeDefault by remember(settings.defaultOrientation) { mutableStateOf(settings.defaultOrientation == "landscape") }
-    var supabaseUrl by remember(settings.supabaseUrl) { mutableStateOf(settings.supabaseUrl) }
-    var supabaseAnonKey by remember(settings.supabaseAnonKey) { mutableStateOf(settings.supabaseAnonKey) }
     var autoSync by remember(settings.autoSyncEnabled) { mutableStateOf(settings.autoSyncEnabled) }
 
     val previewSettings = remember(
@@ -157,8 +155,6 @@ fun SettingsScreen(
         gov,
         dist,
         landscapeDefault,
-        supabaseUrl,
-        supabaseAnonKey,
         autoSync
     ) {
         settings.copy(
@@ -171,8 +167,6 @@ fun SettingsScreen(
             defaultGovernorate = gov,
             defaultDistrict = dist,
             defaultOrientation = if (landscapeDefault) "landscape" else "portrait",
-            supabaseUrl = supabaseUrl,
-            supabaseAnonKey = supabaseAnonKey,
             autoSyncEnabled = autoSync
         )
     }
@@ -322,28 +316,11 @@ fun SettingsScreen(
         item {
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("ربط المزامنة السحابية (Firebase + Supabase)", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                    Text("المزامنة السحابية التلقائية عبر Firebase Firestore", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "المزامنة السحابية عبر Firebase Firestore مفعّلة للحساب المصرح به. يمكنك أيضاً ضبط رابط Supabase ومفتاح Anon العام عند الحاجة.",
+                        "لا حاجة لإدخال روابط أو مفاتيح يدوياً. يستخدم التطبيق إعداد Firebase المدمج، ويحفظ البيانات محلياً دون إنترنت ثم يزامنها تلقائياً عند توفر الاتصال وتسجيل الدخول بالحساب المصرح به.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    OutlinedTextField(
-                        value = supabaseUrl,
-                        onValueChange = { supabaseUrl = it },
-                        label = { Text("Supabase Project URL") },
-                        placeholder = { Text("https://xxxx.supabase.co") },
-                        enabled = isAdmin,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    OutlinedTextField(
-                        value = supabaseAnonKey,
-                        onValueChange = { supabaseAnonKey = it },
-                        label = { Text("Supabase Anon Key") },
-                        enabled = isAdmin,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
