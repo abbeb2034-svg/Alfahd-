@@ -175,7 +175,10 @@ fun AidDetailScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(program.name, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                     Text("النوع: ${program.aidType} • الجهة المانحة: ${program.donorName.ifBlank { "-" }}", style = MaterialTheme.typography.bodySmall)
-                    Text("المستفيدون المعتمدون: ${beneficiaries.size} • المستلمون فعلياً: ${distributions.size}", style = MaterialTheme.typography.labelLarge)
+                    Text(
+                        "المستفيدون: ${beneficiaries.size} • استلم: ${distributions.count { it.receivedStatus == "استلم" || it.receivedStatus == "تم الاستلام" }} • لم يستلم: ${distributions.count { it.receivedStatus == "لم يستلم" }} • غير مؤهل: ${distributions.count { it.receivedStatus == "غير مؤهل" }}",
+                        style = MaterialTheme.typography.labelLarge
+                    )
                     if (canManageAid) {
                         Button(
                             onClick = { showAddBeneficiariesDialog = true },
@@ -241,7 +244,7 @@ fun AidDetailScreen(
                     if (existingDist != null) {
                         AssistChip(
                             onClick = {},
-                            label = { Text("تم الاستلام") },
+                            label = { Text(existingDist.receivedStatus) },
                             leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                     } else {
