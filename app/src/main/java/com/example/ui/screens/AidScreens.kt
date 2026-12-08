@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -341,8 +342,8 @@ fun AidDeliveryScreen(
     val beneficiaryByPerson = remember(beneficiaries) { beneficiaries.associateBy { it.personId } }
     val existingByPerson = remember(distributions) { distributions.associateBy { it.personId } }
 
-    fun lookupCitizen() {
-        val token = scanValue.trim()
+    fun lookupCitizen(rawValue: String = scanValue) {
+        val token = rawValue.trim()
         if (token.isBlank() || scanning) return
         scope.launch {
             scanning = true
@@ -355,6 +356,7 @@ fun AidDeliveryScreen(
                     scanMessage = "لم يتم العثور على المواطن بهذا الرمز في قاعدة بيانات الجهاز"
                 } else {
                     person = found
+                    listState.animateScrollToItem(2)
                     val old = existingByPerson[found.id]
                     val isBeneficiary = beneficiaryByPerson.containsKey(found.id)
                     selectedStatus = when (old?.receivedStatus) {
@@ -384,6 +386,7 @@ fun AidDeliveryScreen(
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
         contentPadding = PaddingValues(vertical = 16.dp, horizontal = 2.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -400,7 +403,14 @@ fun AidDeliveryScreen(
         item {
             OutlinedTextField(
                 value = scanValue,
-                onValueChange = { incoming ->\n                    if (incoming.contains('\\n') || incoming.contains('\\r')) {\n                        scanValue = incoming.trim()\n                        lookupCitizen(incoming.trim())\n                    } else { scanValue = incoming }\n                },
+                onValueChange = { incoming ->
+                    if (incoming.contains('\n') || incoming.contains('\r')) {
+                        scanValue = incoming.trim()
+                        lookupCitizen(incoming.trim())
+                    } else {
+                        scanValue = incoming
+                    }
+                },
                 modifier = Modifier.fillMaxWidth().testTag("aid_delivery_scan_input"),
                 label = { Text("رمز البطاقة") },
                 placeholder = { Text("وجّه القارئ إلى QR أو الباركود") },
