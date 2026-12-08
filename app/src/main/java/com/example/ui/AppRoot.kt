@@ -194,6 +194,7 @@ private fun AuthenticatedAppContent(
         currentDest?.hasRoute<AidProgramsRoute>() == true -> "المساعدات والإعانات"
         currentDest?.hasRoute<AidDetailRoute>() == true -> "المستفيدون والتوزيع"
         currentDest?.hasRoute<IdCardRoute>() == true -> "البطاقة التعريفية"
+        currentDest?.hasRoute<CardLookupRoute>() == true -> "قراءة رمز البطاقة"
         currentDest?.hasRoute<CitizenFormExportRoute>() == true -> "استمارة المواطن الرسمية"
         currentDest?.hasRoute<ReportsRoute>() == true -> "الكشوفات والتقارير"
         currentDest?.hasRoute<SearchFilterRoute>() == true -> "البحث والتصفية"
@@ -385,6 +386,12 @@ private fun AuthenticatedAppContent(
                                 programId = args.programId,
                                 viewModel = viewModel,
                                 canManageAid = isAdmin || permissions.canManageAid
+                            )
+                        }
+                        composable<CardLookupRoute> {
+                            CardLookupScreen(
+                                viewModel = viewModel,
+                                onCitizenFound = { id -> navController.navigate(CitizenDetailRoute(id)) }
                             )
                         }
                         composable<IdCardRoute> { entry ->
