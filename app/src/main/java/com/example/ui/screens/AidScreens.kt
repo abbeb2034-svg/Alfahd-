@@ -248,21 +248,11 @@ fun AidDetailScreen(
                             leadingIcon = { Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp)) }
                         )
                     } else {
-                        Button(
-                            onClick = {
-                                viewModel.recordDistribution(
-                                    programId = program.id,
-                                    personId = ben.personId,
-                                    beneficiaryId = ben.id,
-                                    qty = ben.allocatedQuantity,
-                                    amount = ben.allocatedAmount,
-                                    status = "تم الاستلام",
-                                    notes = ""
-                                )
-                            },
+                        OutlinedButton(
+                            onClick = { onOpenDelivery(program.id) },
                             modifier = Modifier.testTag("deliver_aid_${ben.personId}")
                         ) {
-                            Text("تسجيل استلام")
+                            Text("مسح البطاقة")
                         }
                     }
                 }
