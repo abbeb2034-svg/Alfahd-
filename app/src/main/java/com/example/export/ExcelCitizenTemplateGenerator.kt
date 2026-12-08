@@ -21,7 +21,7 @@ object ExcelCitizenTemplateGenerator {
                 val cell = "${columnName(index + 1)}1"
                 append("""<c r="$cell" t="inlineStr" s="1"><is><t>${escapeXml(header)}</t></is></c>""")
             }
-            append("</row></sheetData><autoFilter ref=\"A1:${lastColumn}1\"/><sheetProtection sheet=""/>")
+            append("</row></sheetData><autoFilter ref=\"A1:${lastColumn}1\"/>")
             append("</worksheet>")
         }
 
