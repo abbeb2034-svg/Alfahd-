@@ -330,12 +330,13 @@ fun AidDeliveryScreen(
     val listState = rememberLazyListState()
     val people by viewModel.repo.peopleFlow.collectAsStateWithLifecycle(initialValue = emptyList())
     val peopleById = remember(people) { people.associateBy { it.id } }
+    var scanValue by remember { mutableStateOf("") }
+    var person by remember { mutableStateOf<PersonEntity?>(null) }
+
     LaunchedEffect(person?.id) {
         if (person != null) listState.animateScrollToItem(2)
     }
 
-    var scanValue by remember { mutableStateOf("") }
-    var person by remember { mutableStateOf<PersonEntity?>(null) }
     var selectedStatus by remember { mutableStateOf("استلم") }
     var notes by remember { mutableStateOf("") }
     var scanMessage by remember { mutableStateOf("امسح رمز QR أو الباركود الموجود على بطاقة المواطن") }
