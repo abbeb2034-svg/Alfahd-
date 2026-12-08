@@ -311,6 +311,7 @@ private fun AuthenticatedAppContent(
                                 canAdd = isAdmin || permissions.canAddCitizen,
                                 onAddCitizen = { navController.navigate(CitizenFormRoute(null)) },
                                 onImportExcel = { navController.navigate(CitizensImportRoute) },
+                                onScanCard = { navController.navigate(CardLookupRoute) },
                                 onSelectCitizen = { id -> navController.navigate(CitizenDetailRoute(id)) }
                             )
                         }
