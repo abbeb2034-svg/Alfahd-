@@ -32,9 +32,10 @@ import com.example.ui.navigation.*
 import com.example.ui.screens.*
 import com.example.ui.viewmodel.CloudSyncViewModel
 import com.example.ui.viewmodel.MainViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.flowOf
 
 private data class TopLevelNavTab(
     val label: String,
@@ -45,9 +46,18 @@ private data class TopLevelNavTab(
 
 @Composable
 fun AppRoot() {
-    val auth = remember { Firebase.auth }
-    val currentGoogleUser by auth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    // Firebase is optional: installations built without google-services.json must still
+    // start and use the local Room database instead of crashing during composition.
+    val context = LocalContext.current
+    val auth = remember(context) {
+        FirebaseApp.getApps(context).firstOrNull()?.let { app ->
+            FirebaseAuth.getInstance(app)
+        }
+    }
+    val authState = remember(auth) { auth?.authStateFlow() ?: flowOf(null) }
+    val currentGoogleUser by authState.collectAsStateWithLifecycle(
+        initialValue = auth?.currentUser
+    )
 
     val gUser = currentGoogleUser
     // Local Room authentication is the primary entry path. Google/Firebase is optional
