@@ -307,4 +307,4 @@ object CitizenCardGenerator {
             throw e
         }
     }
-}\n
+}
