@@ -190,7 +190,7 @@ object DatabaseSeeder {
                         )
                     )
                 }
-            } else if (targetAdmin.email.isBlank() || targetAdmin.email.equals("abbeb2034@gmail.com", ignoreCase = true)) {
+            } else if (!targetAdmin.email.equals("abbeb2034@gmail.com", ignoreCase = true)) {
                 db.profileDao().upsert(
                     targetAdmin.copy(
                         email = "abbeb2034@gmail.com",
