@@ -23,3 +23,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object AuditLogsRoute
 
 @Serializable data object CardLookupRoute
+
+@Serializable data class AidDeliveryRoute(val programId: String)
