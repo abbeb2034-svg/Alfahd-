@@ -150,6 +150,7 @@ fun AidProgramsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AidDetailScreen(
     programId: String,
