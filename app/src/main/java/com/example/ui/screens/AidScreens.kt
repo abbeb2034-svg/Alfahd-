@@ -645,7 +645,7 @@ fun AidDeliveryScreen(
             Button(
                 onClick = {
                     viewModel.exportReportPdf(receivedReport, true) { file ->
-                        OfficialAssetsHelper.shareFile(context, file, "application/pdf", "كشف مستلمي المساعدة PDF")
+                        OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
                     }
                 },
                 modifier = Modifier.fillMaxWidth().testTag("export_received_aid_pdf")
