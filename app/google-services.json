@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "606020991628",
+    "project_id": "sijil-al-fahd",
+    "storage_bucket": "sijil-al-fahd.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:606020991628:android:c25a260a74799e195f99a9",
+        "android_client_info": {
+          "package_name": "com.aistudio.sijilalfahd.kzxmpq"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCBp5Iqjt_qboCefUeNySWqmQnyswL0P_g"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
