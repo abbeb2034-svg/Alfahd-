@@ -7,7 +7,7 @@ import { hashEmployeePassword, verifyEmployeePassword } from "./password";
 
 initializeApp();
 
-const db = getFirestore();
+const db = getFirestore(undefined, "ai-studio-android-ff25069b-5d0f-41ae-a58c-08df076e0397");
 const auth = getAuth();
 const REGION = "us-central1";
 const BOOTSTRAP_ADMIN_EMAIL = "abbeb2034@gmail.com";
