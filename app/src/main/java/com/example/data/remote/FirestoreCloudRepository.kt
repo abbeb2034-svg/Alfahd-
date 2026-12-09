@@ -1150,18 +1150,10 @@ class FirestoreCloudRepository(
             }
         }
 
-        if (failed == 0) {
-            val pending = localDb.syncMetadataDao().getPendingOrFailed()
-            val now = System.currentTimeMillis()
-            pending.forEach { item ->
-                localDb.syncMetadataDao().updateStatus(
-                    item.id,
-                    SyncStatus.SYNCED.dbValue,
-                    now,
-                    null
-                )
-            }
-        }
+        // Never mark every pending row as synced based only on a zero failure count.
+        // A row may have been skipped because of permissions or because its entity was not
+        // uploaded in this pass. Only the successful upload path for that specific entity
+        // may transition its sync metadata to SYNCED; otherwise keep it pending for retry.
 
         // 12. sync_metadata
         for (meta in localDb.syncMetadataDao().getAllRaw()) {
