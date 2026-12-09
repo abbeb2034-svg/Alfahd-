@@ -208,6 +208,7 @@ service cloud.firestore {
              isOptionalStr(data, 'createdByName', 150) &&
              isOptionalStr(data, 'updatedByName', 150) &&
              isOptionalStr(data, 'notes', 500) &&
+             (!('syncVersion' in data) || (data.syncVersion is int && data.syncVersion >= 1)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -525,12 +526,12 @@ service cloud.firestore {
                        incoming().ownerUid == request.auth.uid &&
                        incoming().keys().hasAll([
                          'ownerUid', 'personId', 'issueDate', 'expiryDate', 'status',
-                         'createdByName', 'updatedByName', 'notes', 'createdAt', 'updatedAt'
+                         'createdByName', 'updatedByName', 'notes', 'createdAt', 'updatedAt', 'syncVersion'
                        ]) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'personId', 'issueDate', 'expiryDate', 'status',
                          'replacedByCardId', 'createdByName', 'updatedByName', 'notes',
-                         'createdAt', 'updatedAt'
+                         'createdAt', 'updatedAt', 'syncVersion'
                        ]) &&
                        (canAddCitizens() || canEditCitizens()) &&
                        exists(/databases/$(database)/documents/people/$(incoming().personId)) &&
@@ -546,7 +547,7 @@ service cloud.firestore {
                        (isAdmin() || (canEditCitizens() && existing().ownerUid == request.auth.uid)) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'expiryDate', 'status', 'replacedByCardId',
-                         'updatedByName', 'notes', 'updatedAt'
+                         'updatedByName', 'notes', 'updatedAt', 'syncVersion'
                        ]);
 
       allow delete: if isAdmin() &&
