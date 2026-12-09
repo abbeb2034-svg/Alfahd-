@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
         RepresentativeHistoryEntity::class,
         PersonEntity::class,
         IdentityDocumentEntity::class,
+        CitizenCardEntity::class,
         AidProgramEntity::class,
         AidBeneficiaryEntity::class,
         AidDistributionEntity::class,
@@ -23,7 +24,7 @@ import kotlinx.serialization.json.Json
         AuditLogEntity::class,
         SyncMetadataEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -57,6 +58,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS citizen_cards (id TEXT NOT NULL PRIMARY KEY, personId TEXT NOT NULL, issueDate INTEGER NOT NULL, expiryDate INTEGER NOT NULL, status TEXT NOT NULL, replacedByCardId TEXT, createdBy TEXT, createdByName TEXT NOT NULL, updatedBy TEXT, updatedByName TEXT NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, syncStatus TEXT NOT NULL, syncVersion INTEGER NOT NULL, FOREIGN KEY(personId) REFERENCES people(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_citizen_cards_personId ON citizen_cards(personId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_citizen_cards_personId_status ON citizen_cards(personId, status)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -64,7 +73,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "sijil_alfahd.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
