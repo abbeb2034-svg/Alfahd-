@@ -23,14 +23,9 @@ class SyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
+        // Sync is always enabled. Never clear the local queue when cloud auth is absent.
         val db = AppDatabase.getInstance(applicationContext)
-        val settings = db.appSettingsDao().getSettingsOnce()
-            ?: return Result.success()
-        if (!settings.autoSyncEnabled) return Result.success()
-
-        // Local-only installations remain fully usable; cloud sync waits for Firebase setup
-        // and an authenticated Google session without damaging the local queue.
-        if (FirebaseApp.getApps(applicationContext).isEmpty()) return Result.success()
+        if (FirebaseApp.getApps(applicationContext).isEmpty()) return Result.retry()
         if (FirebaseAuth.getInstance().currentUser == null) return Result.retry()
 
         return try {
@@ -55,7 +50,7 @@ class SyncWorker(
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 UNIQUE_ONETIME,
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.REPLACE,
                 req
             )
         }
@@ -69,7 +64,7 @@ class SyncWorker(
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 UNIQUE_PERIODIC,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 req
             )
         }
