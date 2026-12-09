@@ -269,7 +269,7 @@ class RegistryRepository(
                     fullName = displayName.ifBlank { "مدير النظام الرئيسي" },
                     email = cleanEmail,
                     role = UserRole.ADMIN.dbValue,
-                    passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
+                    passwordHash = SecurityUtils.hashPassword(SecurityUtils.newUuid()),
                     permissionsJson = adminPerms,
                     isActive = true,
                     lastLoginAt = System.currentTimeMillis()
