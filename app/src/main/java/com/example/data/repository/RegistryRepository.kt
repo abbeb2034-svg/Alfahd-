@@ -359,26 +359,27 @@ class RegistryRepository(
         // before they are shown as successfully created on this device.
         if (existing == null && role == UserRole.EMPLOYEE) {
             val cloudUser = FirebaseAuth.getInstance().currentUser
-            if (cloudUser?.email == FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL && cloudUser.isEmailVerified) {
-                EmployeeAccountGateway().createEmployee(
-                    requestedUid = profile.id,
-                    username = profile.username,
-                    fullName = profile.fullName,
-                    phone = profile.phone,
-                    password = plainPassword ?: throw IllegalArgumentException("كلمة مرور الموظف مطلوبة"),
-                    permissions = mapOf(
-                        "canAddCitizen" to permissions.canAddCitizen,
-                        "canEditCitizen" to permissions.canEditCitizen,
-                        "canDeleteCitizen" to permissions.canDeleteCitizen,
-                        "canViewReports" to permissions.canViewReports,
-                        "canExport" to permissions.canExport,
-                        "canManageAid" to permissions.canManageAid,
-                        "canManageAreas" to permissions.canManageAreas,
-                        "canManageUsers" to false,
-                        "canBackupRestore" to false
-                    )
-                )
+            if (cloudUser?.email != FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL || !cloudUser.isEmailVerified) {
+                throw SecurityException("يجب إنشاء حساب الموظف من حساب مدير سجل الفهد الرئيسي المتصل؛ لم يُحفظ حساب محلي غير قابل للمزامنة")
             }
+            EmployeeAccountGateway().createEmployee(
+                requestedUid = profile.id,
+                username = profile.username,
+                fullName = profile.fullName,
+                phone = profile.phone,
+                password = plainPassword ?: throw IllegalArgumentException("كلمة مرور الموظف مطلوبة"),
+                permissions = mapOf(
+                    "canAddCitizen" to permissions.canAddCitizen,
+                    "canEditCitizen" to permissions.canEditCitizen,
+                    "canDeleteCitizen" to permissions.canDeleteCitizen,
+                    "canViewReports" to permissions.canViewReports,
+                    "canExport" to permissions.canExport,
+                    "canManageAid" to permissions.canManageAid,
+                    "canManageAreas" to permissions.canManageAreas,
+                    "canManageUsers" to false,
+                    "canBackupRestore" to false
+                )
+            )
         }
         db.profileDao().upsert(profile)
         markSyncPending("profiles", profile.id)
@@ -420,6 +421,15 @@ class RegistryRepository(
         require(id != actor.id) { "لا يمكنك حذف أو تعطيل حسابك الحالي" }
         val target = db.profileDao().findById(id) ?: return@withContext
         require(UserRole.fromDb(target.role) != UserRole.ADMIN) { "لا يمكن حذف حساب مدير النظام" }
+        if (UserRole.fromDb(target.role) == UserRole.EMPLOYEE) {
+            val cloudUser = FirebaseAuth.getInstance().currentUser
+            if (cloudUser?.email != FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL || !cloudUser.isEmailVerified) {
+                throw SecurityException("تعطيل حساب موظف يتطلب اتصال مدير النظام الرئيسي")
+            }
+            // Disable and revoke server sessions before recording the local state.
+            // This prevents a local-only change from being mistaken for a cloud revocation.
+            EmployeeAccountGateway().setEmployeeActive(id, false)
+        }
         val updated = target.copy(isActive = false, updatedAt = System.currentTimeMillis(), syncStatus = SyncStatus.PENDING.dbValue, syncVersion = target.syncVersion + 1)
         db.profileDao().upsert(updated)
         markSyncPending("profiles", id)
