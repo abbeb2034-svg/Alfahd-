@@ -16,6 +16,7 @@ import android.graphics.pdf.PdfDocument
 import android.text.TextUtils
 import com.example.data.local.AppSettingsEntity
 import com.example.data.local.PersonEntity
+import com.example.data.local.CitizenCardEntity
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -41,7 +42,8 @@ object CitizenCardGenerator {
         person: PersonEntity,
         neighborhoodName: String,
         squareName: String,
-        settings: AppSettingsEntity?
+        settings: AppSettingsEntity?,
+        card: CitizenCardEntity? = null
     ): Bitmap {
         val bmp = Bitmap.createBitmap(W, H, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
@@ -129,8 +131,8 @@ object CitizenCardGenerator {
             "الحارة" to neighborhoodName,
             "المربع" to squareName,
             "رقم البطاقة" to person.citizenCode,
-            "تاريخ الإصدار" to dateFormat.format(Date(person.createdAt)),
-            "تاريخ الانتهاء" to "غير محدد"
+            "تاريخ الإصدار" to (card?.let { dateFormat.format(Date(it.issueDate)) } ?: "غير صادر"),
+            "تاريخ الانتهاء" to (card?.let { dateFormat.format(Date(it.expiryDate)) } ?: "—")
         )
         val valueLeft = 446f
         val valueRight = 894f
@@ -176,6 +178,8 @@ object CitizenCardGenerator {
         }
         c.drawText("امسح للتحقق", 1365f, 655f, scanText)
         c.drawText("من صحة البطاقة", 1365f, 697f, scanText)
+        val cardStatus = when { card == null -> "غير صادرة"; card.status == "CANCELLED" -> "ملغاة نهائياً"; card.status == "DISABLED" -> "معطلة"; card.expiryDate <= System.currentTimeMillis() -> "منتهية"; else -> "سارية" }
+        c.drawText(cardStatus, 1365f, 750f, scanText)
 
         // Official round seal lower-left, matching the visual hierarchy.
         p.color = Color.WHITE
@@ -241,8 +245,8 @@ object CitizenCardGenerator {
     }
 
     fun exportCardPng(context: Context, person: PersonEntity, neighborhoodName: String,
-        squareName: String, settings: AppSettingsEntity?): File {
-        val bmp = renderCardBitmap(context, person, neighborhoodName, squareName, settings)
+        squareName: String, settings: AppSettingsEntity?, card: CitizenCardEntity? = null): File {
+        val bmp = renderCardBitmap(context, person, neighborhoodName, squareName, settings, card)
         val dir = File(context.filesDir, "exports").apply { mkdirs() }
         val outFile = File(dir, "card_${person.citizenCode}.png")
         FileOutputStream(outFile).use { out -> bmp.compress(Bitmap.CompressFormat.PNG, 100, out) }
@@ -252,7 +256,7 @@ object CitizenCardGenerator {
 
     fun exportCardPdf(context: Context, person: PersonEntity, neighborhoodName: String,
         squareName: String, settings: AppSettingsEntity?): File {
-        val bmp = renderCardBitmap(context, person, neighborhoodName, squareName, settings)
+        val bmp = renderCardBitmap(context, person, neighborhoodName, squareName, settings, card)
         val pdf = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(842, 595, 1).create()
         val page = pdf.startPage(pageInfo)
@@ -268,7 +272,7 @@ object CitizenCardGenerator {
 
     /** حفظ البطاقة تلقائياً في مجلد Pictures/سجل الفهد باسم المواطن، مع استبدال النسخة السابقة. */
     fun saveCardToPhone(context: Context, person: PersonEntity, neighborhoodName: String,
-        squareName: String, settings: AppSettingsEntity?): String {
+        squareName: String, settings: AppSettingsEntity?, card: CitizenCardEntity? = null): String {
         require(Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             "الحفظ التلقائي في المعرض يتطلب Android 10 أو أحدث"
         }
