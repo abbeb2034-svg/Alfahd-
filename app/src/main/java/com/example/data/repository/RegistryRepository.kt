@@ -109,8 +109,12 @@ class RegistryRepository(
 
     suspend fun replaceCitizenCard(actor: ProfileEntity, oldCardId: String, expiryDate: Long? = null, notes: String = ""): CitizenCardEntity =
         withContext(Dispatchers.IO) {
+            val perms = parsePermissions(actor)
+            if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canEditCitizen) throw SecurityException("لا تملك صلاحية إصدار بطاقة بديلة")
             val old = db.citizenCardDao().findById(oldCardId) ?: error("البطاقة السابقة غير موجودة")
             require(old.status != "CANCELLED") { "لا يمكن استبدال بطاقة ملغاة نهائياً" }
+            val otherActive = db.citizenCardDao().findActiveForPerson(old.personId)
+            require(otherActive == null || otherActive.id == old.id) { "يوجد للمواطن بطاقة سارية أخرى" }
             val now = System.currentTimeMillis()
             val replacement = CitizenCardEntity(
                 id = SecurityUtils.newUuid(), personId = old.personId, issueDate = now,
