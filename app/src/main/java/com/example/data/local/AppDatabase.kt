@@ -34,6 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun representativeHistoryDao(): RepresentativeHistoryDao
     abstract fun personDao(): PersonDao
     abstract fun identityDocumentDao(): IdentityDocumentDao
+    abstract fun citizenCardDao(): CitizenCardDao
     abstract fun aidDao(): AidDao
     abstract fun appSettingsDao(): AppSettingsDao
     abstract fun auditLogDao(): AuditLogDao
