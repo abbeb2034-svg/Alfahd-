@@ -1,6 +1,9 @@
 name: Deploy Firebase Functions
 
 on:
+  push:
+    branches:
+      - fix/mandatory-auto-sync
   workflow_dispatch:
 
 permissions:
