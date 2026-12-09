@@ -72,7 +72,14 @@ class RegistryRepository(
             val now = System.currentTimeMillis()
             val active = db.citizenCardDao().findActiveForPerson(personId)
             require(active == null || active.expiryDate <= now) { "لدى المواطن بطاقة سارية بالفعل؛ استخدم إصدار بطاقة بديلة" }
-            active?.let { db.citizenCardDao().upsert(it.copy(status = "EXPIRED", updatedAt = now, updatedBy = actor.id, updatedByName = actor.fullName)) }
+            active?.let {
+                val expired = it.copy(status = "EXPIRED", updatedAt = now, updatedBy = actor.id,
+                    updatedByName = actor.fullName, syncStatus = SyncStatus.PENDING.dbValue,
+                    syncVersion = it.syncVersion + 1)
+                db.citizenCardDao().upsert(expired)
+                markSyncPending("citizen_cards", expired.id)
+                recordAudit(actor, "EXPIRE", "citizen_cards", expired.id, "انتهاء صلاحية البطاقة السابقة عند إصدار بطاقة جديدة")
+            }
             val card = CitizenCardEntity(
                 id = SecurityUtils.newUuid(), personId = personId, issueDate = now,
                 expiryDate = expiryDate ?: now + 365L * 24 * 60 * 60 * 1000,
