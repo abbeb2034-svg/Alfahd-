@@ -28,7 +28,7 @@ jobs:
 
       - name: Install and build Functions
         run: |
-          npm --prefix functions ci
+          npm --prefix functions install --no-audit --no-fund
           npm --prefix functions run build
 
       - name: Deploy Functions only
