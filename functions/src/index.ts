@@ -17,8 +17,8 @@ const MAX_LOGIN_ATTEMPTS = 8;
 function normalizedUsername(value: unknown): string {
   if (typeof value !== "string") throw new HttpsError("invalid-argument", "اسم المستخدم غير صالح");
   const username = value.trim().toLowerCase();
-  if (username.length < 2 || username.length > 64 || !/^[a-z0-9_.-]+$/.test(username)) {
-    throw new HttpsError("invalid-argument", "اسم المستخدم يجب أن يكون من 2 إلى 64 حرفًا إنجليزيًا أو رقمًا");
+  if (username.length < 2 || username.length > 64 || !/^[\\p{L}\\p{N}_.-]+$/u.test(username)) {
+    throw new HttpsError("invalid-argument", "اسم المستخدم يجب أن يكون من 2 إلى 64 حرفًا أو رقمًا");
   }
   return username;
 }
