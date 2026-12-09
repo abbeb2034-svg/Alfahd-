@@ -225,23 +225,33 @@ class FirestoreCloudRepository(
         try {
             val existing = docRef.get().await()
             if (existing.exists()) {
-                val updates = mutableMapOf<String, Any>(
-                    "username" to safeUsername,
-                    "fullName" to safeFullName,
-                    "phone" to entity.phone.take(40),
-                    "role" to safeRole,
-                    "isActive" to entity.isActive,
-                    "canAddCitizen" to perms.canAddCitizen,
-                    "canEditCitizen" to perms.canEditCitizen,
-                    "canDeleteCitizen" to perms.canDeleteCitizen,
-                    "canViewReports" to perms.canViewReports,
-                    "canExport" to perms.canExport,
-                    "canManageAid" to perms.canManageAid,
-                    "canManageAreas" to perms.canManageAreas,
-                    "canManageUsers" to perms.canManageUsers,
-                    "canBackupRestore" to perms.canBackupRestore,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
+                // Employees may edit only their own basic profile fields. Their role,
+                // activation state and permissions are server-managed by the owner.
+                val updates = if (entity.id == callerUid && !isCurrentBootstrapAdmin()) {
+                    mutableMapOf<String, Any>(
+                        "fullName" to safeFullName,
+                        "phone" to entity.phone.take(40),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                } else {
+                    mutableMapOf<String, Any>(
+                        "username" to safeUsername,
+                        "fullName" to safeFullName,
+                        "phone" to entity.phone.take(40),
+                        "role" to safeRole,
+                        "isActive" to entity.isActive,
+                        "canAddCitizen" to perms.canAddCitizen,
+                        "canEditCitizen" to perms.canEditCitizen,
+                        "canDeleteCitizen" to perms.canDeleteCitizen,
+                        "canViewReports" to perms.canViewReports,
+                        "canExport" to perms.canExport,
+                        "canManageAid" to perms.canManageAid,
+                        "canManageAreas" to perms.canManageAreas,
+                        "canManageUsers" to perms.canManageUsers,
+                        "canBackupRestore" to perms.canBackupRestore,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                }
                 if (email.isNotBlank()) updates["email"] = email.trim().take(160)
                 docRef.update(updates).await()
             } else {
