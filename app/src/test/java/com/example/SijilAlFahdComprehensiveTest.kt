@@ -5,6 +5,8 @@ import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.google.firebase.FirebaseApp
+import com.google.firebase.FirebaseOptions
 import com.example.data.local.*
 import com.example.data.repository.RegistryRepository
 import com.example.export.*
@@ -31,6 +33,18 @@ class SijilAlFahdComprehensiveTest {
     @Before
     fun setup() = runBlocking {
         context = ApplicationProvider.getApplicationContext()
+        // RegistryRepository may touch Firebase Auth during verified-admin flows.
+        // Provide an isolated Firebase app for Robolectric tests; no real network is used.
+        if (FirebaseApp.getApps(context).isEmpty()) {
+            FirebaseApp.initializeApp(
+                context,
+                FirebaseOptions.Builder()
+                    .setApplicationId("1:1234567890:android:test-sijil-alfahd")
+                    .setProjectId("demo-no-project")
+                    .setApiKey("fake-api-key-for-robolectric")
+                    .build()
+            )
+        }
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java)
             .allowMainThreadQueries()
             .build()
