@@ -309,14 +309,14 @@ class SijilAlFahdComprehensiveTest {
     }
 
     @Test
-    fun `abbeb2031 admin can manage users with granular permissions and authenticate by email`() = runBlocking {
-        // Verified Google Admin login creates/updates local admin linked to abbeb2031@gmail.com
-        val cloudAdmin = repo.loginAsVerifiedCloudAdmin("abbeb2031@gmail.com", "مدير النظام الرئيسي")
+    fun `abbeb2034 admin can manage users with granular permissions and authenticate by email`() = runBlocking {
+        // Verified Google Admin login creates/updates local admin linked to abbeb2034@gmail.com
+        val cloudAdmin = repo.loginAsVerifiedCloudAdmin("abbeb2034@gmail.com", "مدير النظام الرئيسي")
         assertEquals(UserRole.ADMIN.dbValue, cloudAdmin.role)
-        assertEquals("abbeb2031@gmail.com", cloudAdmin.email)
+        assertEquals("abbeb2034@gmail.com", cloudAdmin.email)
 
         // Admin can also authenticate with email + password
-        val byEmail = repo.authenticate("abbeb2031@gmail.com", "Aa0012365400")
+        val byEmail = repo.authenticate("abbeb2034@gmail.com", "Aa0012365400")
         assertEquals(cloudAdmin.id, byEmail.id)
 
         // Admin creates a user with custom granular permissions
