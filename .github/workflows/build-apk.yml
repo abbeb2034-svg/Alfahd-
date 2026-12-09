@@ -55,7 +55,7 @@ jobs:
       - name: Verify debug signing key
         run: |
           test -s debug.keystore
-          keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey
 
       - name: Set up Node.js for Firebase Emulator tests
         uses: actions/setup-node@v4
