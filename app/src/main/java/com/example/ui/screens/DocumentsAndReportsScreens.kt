@@ -44,6 +44,9 @@ fun IdCardScreen(
     val squares by viewModel.squares.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val cards by viewModel.repo.observeCitizenCards(personId).collectAsStateWithLifecycle(initialValue = emptyList())
+    var cardActionMessage by remember(personId) { mutableStateOf("") }
+    var expiryInput by remember(personId) { mutableStateOf("") }
 
     val p = person
     if (p == null) {
@@ -88,6 +91,78 @@ fun IdCardScreen(
                 contentScale = ContentScale.Fit
             )
         }
+
+        Card(border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("إدارة البطاقة الصادرة", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                val activeCard = cards.firstOrNull { it.status == "ACTIVE" && it.expiryDate > System.currentTimeMillis() }
+                if (activeCard == null) {
+                    Text("لا توجد بطاقة سارية حالياً.")
+                    OutlinedTextField(value = expiryInput, onValueChange = { expiryInput = it },
+                        label = { Text("تاريخ الانتهاء (yyyy/MM/dd) — اتركه فارغاً لسنة") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Button(onClick = {
+                        scope.launch {
+                            runCatching {
+                                val expiry = expiryInput.trim().takeIf { it.isNotEmpty() }?.let {
+                                    java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { isLenient = false }.parse(it)?.time
+                                        ?: throw IllegalArgumentException("صيغة التاريخ غير صحيحة")
+                                }
+                                viewModel.repo.issueCitizenCard(currentUser ?: error("يجب تسجيل الدخول"), p.id, expiry)
+                            }.onSuccess { cardActionMessage = "تم إصدار البطاقة وحفظ سجلها." }
+                                .onFailure { cardActionMessage = it.localizedMessage ?: "تعذر إصدار البطاقة" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = currentUser != null) { Text("إصدار بطاقة جديدة") }
+                } else {
+                    val statusText = when (viewModel.repo.effectiveCitizenCardStatus(activeCard)) {
+                        "ACTIVE" -> "سارية"; "DISABLED" -> "معطلة"; "CANCELLED" -> "ملغاة نهائياً"; else -> "منتهية"
+                    }
+                    Text("الحالة: " + statusText)
+                    Text("تاريخ الإصدار: " + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale("ar")).format(java.util.Date(activeCard.issueDate)))
+                    Text("تاريخ الانتهاء: " + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale("ar")).format(java.util.Date(activeCard.expiryDate)))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                runCatching { viewModel.repo.updateCitizenCardStatus(currentUser ?: error("يجب تسجيل الدخول"), activeCard.id, "DISABLED") }
+                                    .onSuccess { cardActionMessage = "تم تعطيل البطاقة." }.onFailure { cardActionMessage = it.localizedMessage ?: "تعذر التعطيل" }
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("تعطيل") }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                runCatching { viewModel.repo.updateCitizenCardStatus(currentUser ?: error("يجب تسجيل الدخول"), activeCard.id, "CANCELLED") }
+                                    .onSuccess { cardActionMessage = "تم إلغاء البطاقة نهائياً." }.onFailure { cardActionMessage = it.localizedMessage ?: "تعذر الإلغاء" }
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("إلغاء نهائي") }
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            runCatching { viewModel.repo.replaceCitizenCard(currentUser ?: error("يجب تسجيل الدخول"), activeCard.id) }
+                                .onSuccess { cardActionMessage = "تم إصدار بطاقة بديلة مع الاحتفاظ بسجل السابقة." }
+                                .onFailure { cardActionMessage = it.localizedMessage ?: "تعذر إصدار البديل" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("إصدار بطاقة بديلة") }
+                }
+                cards.filter { it.status == "DISABLED" && it.expiryDate > System.currentTimeMillis() }.forEach { oldCard ->
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            runCatching { viewModel.repo.updateCitizenCardStatus(currentUser ?: error("يجب تسجيل الدخول"), oldCard.id, "ACTIVE") }
+                                .onSuccess { cardActionMessage = "تمت إعادة تفعيل البطاقة." }.onFailure { cardActionMessage = it.localizedMessage ?: "تعذرت إعادة التفعيل" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("إعادة تفعيل البطاقة المعطلة") }
+                }
+                if (cards.isNotEmpty()) {
+                    Text("سجل البطاقات السابقة", style = MaterialTheme.typography.titleSmall)
+                    cards.forEach { old ->
+                        val label = when (viewModel.repo.effectiveCitizenCardStatus(old)) {
+                            "ACTIVE" -> "سارية"; "DISABLED" -> "معطلة"; "CANCELLED" -> "ملغاة نهائياً"; else -> "منتهية"
+                        }
+                        Text("• " + old.id.take(8) + " — " + label)
+                    }
+                }
+                if (cardActionMessage.isNotBlank()) Text(cardActionMessage, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+
         Text(autoSaveMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Text(
             "رمز QR والباركود يحملان معرّفاً داخلياً فريداً للمواطن نفسه، ولا يحتويان على بياناته الشخصية.",
