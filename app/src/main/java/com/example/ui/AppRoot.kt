@@ -27,6 +27,7 @@ import com.example.auth.authStateFlow
 import com.example.auth.signOutGoogleAccount
 import com.example.data.local.UserRole
 import com.example.data.remote.FirestoreCloudRepository
+import com.example.data.sync.SyncWorker
 import com.example.ui.components.FahdTopBar
 import com.example.ui.navigation.*
 import com.example.ui.screens.*
@@ -60,6 +61,14 @@ fun AppRoot() {
     )
 
     val gUser = currentGoogleUser
+    LaunchedEffect(gUser?.uid) {
+        if (gUser != null) {
+            // Re-enqueue as soon as Google authentication becomes available.
+            // WorkManager waits for connectivity and preserves the local queue while offline.
+            SyncWorker.scheduleImmediateOnConnect(context)
+            SyncWorker.schedulePeriodic(context)
+        }
+    }
     // Local Room authentication is the primary entry path. Google/Firebase is optional
     // and is used only when a network-backed cloud session is available.
     val mainViewModel: MainViewModel = viewModel(key = "local_device")
@@ -156,6 +165,16 @@ private fun AuthenticatedAppContent(
     }
 
     val user = currentUser
+    val appSettings by viewModel.settings.collectAsStateWithLifecycle()
+    LaunchedEffect(googleEmail, user?.id, cloudSyncViewModel, appSettings.autoSyncEnabled) {
+        if (!googleEmail.isNullOrBlank() && user != null &&
+            cloudSyncViewModel != null && appSettings.autoSyncEnabled
+        ) {
+            cloudSyncViewModel.syncNow(viewModel.localDb) { message ->
+                viewModel.showMessage(message)
+            }
+        }
+    }
     if (user == null) {
         Scaffold(
             snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -527,6 +546,7 @@ private fun AuthenticatedAppContent(
                             SettingsScreen(
                                 viewModel = viewModel,
                                 isAdmin = isAdmin,
+                                googleEmail = googleEmail,
                                 onCloudSync = performCloudSync
                             )
                         }

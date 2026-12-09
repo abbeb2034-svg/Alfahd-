@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.auth.GoogleSignInButton
 import com.example.data.local.HeaderFontOption
 import com.example.export.OfficialAssetsHelper
 import com.example.ui.components.DropdownSelectorField
@@ -127,6 +128,7 @@ fun BackupRestoreScreen(viewModel: MainViewModel) {
 fun SettingsScreen(
     viewModel: MainViewModel,
     isAdmin: Boolean,
+    googleEmail: String? = null,
     onCloudSync: (() -> Unit)? = null
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -322,6 +324,24 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (googleEmail.isNullOrBlank()) {
+                        Text(
+                            "حالة الربط: التطبيق يعمل محلياً حالياً. اربط حساب Google المصرح به من هنا لتفعيل المزامنة السحابية ورفع العمليات المعلقة.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        GoogleSignInButton(
+                            onAuthSuccess = { },
+                            onAuthError = { viewModel.showMessage(it) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Text(
+                            "حساب المزامنة المرتبط: $googleEmail",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
