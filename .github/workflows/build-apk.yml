@@ -70,8 +70,11 @@ jobs:
           npm --prefix functions install
           npm --prefix functions test
 
+      - name: Install Firestore rules test dependencies
+        run: npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase
+
       - name: Run Firestore security and sync tests on emulators
-        run: firebase emulators:exec --project demo-no-project --only auth,firestore "gradle testDebugUnitTest --no-daemon"
+        run: firebase emulators:exec --project demo-no-project --only auth,firestore "node --test firestore.test.js && gradle testDebugUnitTest --no-daemon"
 
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
