@@ -9,7 +9,7 @@ const fs = require("node:fs");
 let testEnv;
 const PROJECT_ID = process.env.GCP_PROJECT || "demo-no-project";
 const ADMIN_UID = "admin_abbeb_001";
-const ADMIN_EMAIL = "abbeb2031@gmail.com";
+const ADMIN_EMAIL = "abbeb2034@gmail.com";
 const EMP_UID = "emp_salem_002";
 const AID_MGR_UID = "aid_mgr_003";
 const OTHER_UID = "other_user_004";
@@ -283,6 +283,68 @@ test("RBAC enforces areas, citizen add-only for employee, and ownerUid-scoped li
   const otherDb = testEnv.authenticatedContext(OTHER_UID).firestore();
   await assertFails(empDb.collection("people").doc("cit_other").get());
   await assertFails(otherDb.collection("people").doc("cit_emp_1").get());
+});
+
+test("Trusted tenant claims share organization data and block cross-tenant access", async () => {
+  const managerUid = ADMIN_UID;
+  const secondTenantUid = OTHER_UID;
+  const empDb = testEnv.authenticatedContext(EMP_UID, {
+    tenantId: managerUid,
+    role: "employee",
+  }).firestore();
+  const otherEmpDb = testEnv.authenticatedContext("emp_other_005", {
+    tenantId: secondTenantUid,
+    role: "employee",
+  }).firestore();
+
+  // Seed records as the trusted backend would: profiles are keyed by auth UID,
+  // while organization records are keyed by the manager's tenant UID.
+  await testEnv.withSecurityRulesDisabled(async (context) => {
+    const db = context.firestore();
+    await db.collection("profiles").doc(EMP_UID).set(
+      validProfilePayload(managerUid, { username: "employee_one" })
+    );
+    await db.collection("profiles").doc("emp_other_005").set(
+      validProfilePayload(secondTenantUid, { username: "employee_two" })
+    );
+    await db.collection("neighborhoods").doc("tenant_neigh").set(
+      validNeighborhoodPayload(managerUid, { name: "حارة المؤسسة الأولى" })
+    );
+    await db.collection("residential_squares").doc("tenant_square").set(
+      validSquarePayload(managerUid, "tenant_neigh")
+    );
+    await db.collection("people").doc("tenant_citizen").set(
+      validCitizenPayload(managerUid, {
+        neighborhoodId: "tenant_neigh",
+        squareId: "tenant_square",
+      })
+    );
+    await db.collection("people").doc("other_tenant_citizen").set(
+      validCitizenPayload(secondTenantUid, {
+        neighborhoodId: "tenant_neigh",
+        squareId: "tenant_square",
+      })
+    );
+  });
+
+  // Employee token minted by loginEmployee carries the manager tenant claim.
+  await assertSucceeds(
+    empDb.collection("people").where("ownerUid", "==", managerUid).get()
+  );
+  await assertSucceeds(empDb.collection("people").doc("tenant_citizen").get());
+  await assertFails(empDb.collection("people").doc("other_tenant_citizen").get());
+  await assertFails(
+    empDb.collection("people").where("ownerUid", "==", secondTenantUid).get()
+  );
+
+  // A different tenant cannot read the first organization's records.
+  await assertSucceeds(
+    otherEmpDb.collection("people").where("ownerUid", "==", secondTenantUid).get()
+  );
+  await assertFails(otherEmpDb.collection("people").doc("tenant_citizen").get());
+  await assertFails(
+    otherEmpDb.collection("people").where("ownerUid", "==", managerUid).get()
+  );
 });
 
 test("Relational integrity blocks orphan squares, citizens, identity docs, and aid records", async () => {
