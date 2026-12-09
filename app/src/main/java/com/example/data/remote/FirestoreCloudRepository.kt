@@ -90,7 +90,7 @@ class FirestoreCloudRepository(
     }
 
     private inline fun <reified T> observeCollection(collectionName: String): Flow<List<T>> = flow {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         emitAll(
             scopedQuery(collectionName, uid)
                 .snapshots()
@@ -106,7 +106,7 @@ class FirestoreCloudRepository(
                         .firstOrNull()
                     if (firestoreError == null && error is CancellationException) throw error
                     val exceptionToLog = firestoreError ?: (error as? Exception)
-                    if (exceptionToLog != null && auth.currentUser?.uid == uid) {
+                    if (exceptionToLog != null && auth.currentUser != null) {
                         handleFirestoreError(exceptionToLog, OperationType.LIST, collectionName)
                     }
                     throw error
@@ -128,8 +128,8 @@ class FirestoreCloudRepository(
     fun observeSyncMetadata(): Flow<List<CloudSyncMetadata>> = observeCollection(COL_SYNC_METADATA)
 
     fun observeSettings(): Flow<CloudAppSettings?> = flow {
-        val uid = requireUserId()
-        val docRef = db.collection(COL_APP_SETTINGS).document("global")
+        val uid = requireTenantId()
+        val docRef = db.collection(COL_APP_SETTINGS).document(uid)
         emitAll(
             docRef.snapshots()
                 .map { snap ->
@@ -703,9 +703,9 @@ class FirestoreCloudRepository(
 
     suspend fun upsertSettings(entity: AppSettingsEntity) {
         val uid = requireTenantId()
-        val docRef = db.collection(COL_APP_SETTINGS).document("global")
+        val docRef = db.collection(COL_APP_SETTINGS).document(uid)
         try {
-            val exists = docExistsInScope(COL_APP_SETTINGS, "global", uid)
+            val exists = docExistsInScope(COL_APP_SETTINGS, uid, uid)
             val orgTitle = entity.organizationTitle.ifBlank { "سجل الفهد الميداني" }.take(200)
             val fontFamily = entity.headerFontFamily.ifBlank { "Cairo" }.take(60)
             val fontSize = entity.headerFontSizeSp.toDouble().coerceIn(8.0, 32.0)
