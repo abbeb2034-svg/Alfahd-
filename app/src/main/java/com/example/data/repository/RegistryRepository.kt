@@ -171,8 +171,14 @@ class RegistryRepository(
             val cleanUser = usernameOrEmail.trim()
             // Online employee login is authoritative. Invalid credentials or disabled accounts
             // never fall back to a stale local password cache.
+            val isBootstrapAdminLogin =
+                cleanUser.equals(FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) ||
+                cleanUser.equals("abbeb34", ignoreCase = true) ||
+                cleanUser.equals("admin", ignoreCase = true)
             val firebaseConfigured = runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
-            if (firebaseConfigured) {
+            // The bootstrap administrator is authenticated against the protected local admin
+            // profile (or the verified Google admin flow), never through employee credentials.
+            if (firebaseConfigured && !isBootstrapAdminLogin) {
             try {
                 val session = EmployeeAccountGateway().login(cleanUser, password)
                 val permissions = UserPermissions(
