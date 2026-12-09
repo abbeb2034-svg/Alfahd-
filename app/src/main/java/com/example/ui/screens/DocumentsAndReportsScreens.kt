@@ -48,6 +48,7 @@ fun IdCardScreen(
     var cardActionMessage by remember(personId) { mutableStateOf("") }
     var expiryInput by remember(personId) { mutableStateOf("") }
 
+    val currentCard = cards.firstOrNull { it.status == "ACTIVE" && it.expiryDate > System.currentTimeMillis() }
     val p = person
     if (p == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -57,13 +58,13 @@ fun IdCardScreen(
     val nName = neighborhoods.firstOrNull { it.id == p.neighborhoodId }?.name ?: ""
     val sName = squares.firstOrNull { it.id == p.squareId }?.name ?: ""
     val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt) {
-        CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings)
+        CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings, currentCard)
     }
     var autoSaveMessage by remember(p.id) { mutableStateOf("جارٍ حفظ نسخة البطاقة في الهاتف...") }
     LaunchedEffect(p.id, p.updatedAt, nName, sName, settings.updatedAt) {
         autoSaveMessage = try {
             withContext(Dispatchers.IO) {
-                CitizenCardGenerator.saveCardToPhone(context, p, nName, sName, settings)
+                CitizenCardGenerator.saveCardToPhone(context, p, nName, sName, settings, currentCard)
             }.let { "تم حفظ البطاقة تلقائياً باسم: $it داخل Pictures/سجل الفهد" }
         } catch (e: Exception) {
             "تعذر الحفظ التلقائي: ${e.localizedMessage ?: "تحقق من إصدار Android ومساحة الهاتف"}"
@@ -174,7 +175,7 @@ fun IdCardScreen(
             onClick = {
                 scope.launch {
                     val file = withContext(Dispatchers.IO) {
-                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings)
+                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings, currentCard)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PDF", "بطاقة تعريفية: ${p.fullName}") }
                     OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
@@ -191,7 +192,7 @@ fun IdCardScreen(
             onClick = {
                 scope.launch {
                     val file = withContext(Dispatchers.IO) {
-                        CitizenCardGenerator.exportCardPng(context, p, nName, sName, settings)
+                        CitizenCardGenerator.exportCardPng(context, p, nName, sName, settings, currentCard)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PNG", "صورة بطاقة: ${p.fullName}") }
                     OfficialAssetsHelper.saveFileToPhone(context, file, "image/png")
