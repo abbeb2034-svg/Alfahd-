@@ -198,6 +198,20 @@ service cloud.firestore {
              isValidTimestamp(data.updatedAt);
     }
 
+    function isValidCitizenCard(data) {
+      return isValidId(data.ownerUid) &&
+             isValidId(data.personId) &&
+             data.issueDate is int && data.issueDate > 0 &&
+             data.expiryDate is int && data.expiryDate > data.issueDate &&
+             data.status in ['ACTIVE', 'DISABLED', 'CANCELLED', 'EXPIRED'] &&
+             isOptionalStr(data, 'replacedByCardId', 128) &&
+             isOptionalStr(data, 'createdByName', 150) &&
+             isOptionalStr(data, 'updatedByName', 150) &&
+             isOptionalStr(data, 'notes', 500) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
     function isValidAidProgram(data) {
       return isValidId(data.ownerUid) &&
              isStr(data.name, 1, 200) &&
@@ -496,6 +510,48 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isValidId(documentId) && isAdmin();
+    }
+
+    // --- 6b. citizen_cards ---
+    match /citizen_cards/{cardId} {
+      allow get: if isValidId(cardId) &&
+                    (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isBootstrapAdmin() ||
+                     (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+
+      allow create: if isSignedIn() &&
+                       isValidId(cardId) &&
+                       isValidCitizenCard(incoming()) &&
+                       incoming().ownerUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'ownerUid', 'personId', 'issueDate', 'expiryDate', 'status',
+                         'createdByName', 'updatedByName', 'notes', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'ownerUid', 'personId', 'issueDate', 'expiryDate', 'status',
+                         'replacedByCardId', 'createdByName', 'updatedByName', 'notes',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       (canAddCitizens() || canEditCitizens()) &&
+                       exists(/databases/$(database)/documents/people/$(incoming().personId)) &&
+                       get(/databases/$(database)/documents/people/$(incoming().personId)).data.ownerUid == request.auth.uid;
+
+      allow update: if isSignedIn() &&
+                       isValidId(cardId) &&
+                       isValidCitizenCard(incoming()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().personId == existing().personId &&
+                       incoming().issueDate == existing().issueDate &&
+                       incoming().createdAt == existing().createdAt &&
+                       (isAdmin() || (canEditCitizens() && existing().ownerUid == request.auth.uid)) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'expiryDate', 'status', 'replacedByCardId',
+                         'updatedByName', 'notes', 'updatedAt'
+                       ]);
+
+      allow delete: if isAdmin() &&
+                       isValidId(cardId) &&
+                       existing().ownerUid == request.auth.uid;
     }
 
     // --- 7. aid_programs ---
