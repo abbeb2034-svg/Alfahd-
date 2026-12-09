@@ -1253,6 +1253,20 @@ class RegistryRepository(
                     put("sync_version", p.syncVersion)
                 }
             }
+            "citizen_cards" -> db.citizenCardDao().findById(recordId)?.let { card ->
+                JSONObject().apply {
+                    put("id", card.id)
+                    put("person_id", card.personId)
+                    put("issue_date", card.issueDate)
+                    put("expiry_date", card.expiryDate)
+                    put("status", card.status)
+                    put("replaced_by_card_id", card.replacedByCardId)
+                    put("created_by_name", card.createdByName)
+                    put("updated_by_name", card.updatedByName)
+                    put("notes", card.notes)
+                    put("sync_version", card.syncVersion)
+                }
+            }
             "identity_documents" -> {
                 val doc = db.identityDocumentDao().getAllRaw().firstOrNull { it.id == recordId } ?: return null
                 val file = File(doc.localFilePath)
