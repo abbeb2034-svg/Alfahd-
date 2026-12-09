@@ -59,6 +59,19 @@ class FirestoreCloudRepository(
             ?: throw IllegalStateException("يجب تسجيل الدخول بحساب Google قبل المزامنة مع السحابة")
     }
 
+    /**
+     * Employee custom tokens carry the tenant selected by the trusted Cloud Function.
+     * Legacy Google users without a tenant claim remain scoped to their own UID.
+     */
+    private suspend fun requireTenantId(): String {
+        val user = auth.currentUser
+            ?: throw IllegalStateException("يجب تسجيل الدخول قبل المزامنة")
+        val claims = user.getIdToken(false).await().claims
+        val tenantId = claims["tenantId"] as? String
+        return tenantId?.takeIf { it.isNotBlank() }
+            ?: user.uid
+    }
+
     private fun isCurrentBootstrapAdmin(): Boolean {
         val user = auth.currentUser ?: return false
         return user.isEmailVerified && user.email == BOOTSTRAP_ADMIN_EMAIL
@@ -263,7 +276,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertNeighborhood(entity: NeighborhoodEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_NEIGHBORHOODS).document(entity.id)
         try {
             val exists = docExistsInScope(COL_NEIGHBORHOODS, entity.id, uid)
@@ -312,7 +325,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertSquare(entity: ResidentialSquareEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_RESIDENTIAL_SQUARES).document(entity.id)
         try {
             val exists = docExistsInScope(COL_RESIDENTIAL_SQUARES, entity.id, uid)
@@ -361,7 +374,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertRepresentativeHistory(entity: RepresentativeHistoryEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_REPRESENTATIVES).document(entity.id)
         val safeRoleType = if (entity.roleType == "aqil") "aqil" else "representative"
         try {
@@ -402,7 +415,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertCitizen(entity: PersonEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_PEOPLE).document(entity.id)
         try {
             val exists = docExistsInScope(COL_PEOPLE, entity.id, uid)
@@ -492,7 +505,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertIdentityDocument(entity: IdentityDocumentEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_IDENTITY_DOCUMENTS).document(entity.id)
         val safeSide = if (entity.side in listOf("front", "back", "single")) entity.side else "single"
         try {
@@ -536,7 +549,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertCitizenCard(entity: CitizenCardEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_CITIZEN_CARDS).document(entity.id)
         val payload = mapOf<String, Any>(
             "ownerUid" to uid,
@@ -563,7 +576,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertAidProgram(entity: AidProgramEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_AID_PROGRAMS).document(entity.id)
         try {
             val exists = docExistsInScope(COL_AID_PROGRAMS, entity.id, uid)
@@ -612,7 +625,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertAidBeneficiary(entity: AidBeneficiaryEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_AID_BENEFICIARIES).document(entity.id)
         try {
             val exists = docExistsInScope(COL_AID_BENEFICIARIES, entity.id, uid)
@@ -648,7 +661,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertAidDistribution(entity: AidDistributionEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_AID_DISTRIBUTIONS).document(entity.id)
         try {
             val exists = docExistsInScope(COL_AID_DISTRIBUTIONS, entity.id, uid)
@@ -689,7 +702,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertSettings(entity: AppSettingsEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_APP_SETTINGS).document("global")
         try {
             val exists = docExistsInScope(COL_APP_SETTINGS, "global", uid)
@@ -740,7 +753,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun appendAuditLog(entity: AuditLogEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_AUDIT_LOGS).document(entity.id)
         try {
             if (!docExistsInScope(COL_AUDIT_LOGS, entity.id, uid)) {
@@ -764,7 +777,7 @@ class FirestoreCloudRepository(
     }
 
     suspend fun upsertSyncMetadata(entity: SyncMetadataEntity) {
-        val uid = requireUserId()
+        val uid = requireTenantId()
         val docRef = db.collection(COL_SYNC_METADATA).document(entity.id)
         val validStatuses = setOf("Pending", "Syncing", "Synced", "Failed", "Conflict")
         val safeStatus = if (entity.syncStatus in validStatuses) entity.syncStatus else "Pending"
@@ -971,6 +984,7 @@ class FirestoreCloudRepository(
             )
 
         ensureUserProfile(user.displayName ?: "مستخدم سجل الفهد", user.email ?: "")
+        val tenantId = requireTenantId()
 
         val profileSnap = db.collection(COL_PROFILES).document(user.uid).get().await()
         val isActive = profileSnap.getBoolean("isActive") ?: false
@@ -1032,8 +1046,8 @@ class FirestoreCloudRepository(
         // Pull reference records in dependency order before citizens and their cards.
         if (canAddCitizen || canEditCitizen || canManageAreas) {
             try {
-                synced += pullNeighborhoods(localDb, user.uid)
-                synced += pullResidentialSquares(localDb, user.uid)
+                synced += pullNeighborhoods(localDb, tenantId)
+                synced += pullResidentialSquares(localDb, tenantId)
             } catch (_: Exception) {
                 failed++
             }
@@ -1043,7 +1057,7 @@ class FirestoreCloudRepository(
         if (canAddCitizen || canEditCitizen) {
             for (p in localDb.personDao().getAllRaw()) {
                 try {
-                    val existsCloud = docExistsInScope(COL_PEOPLE, p.id, user.uid)
+                    val existsCloud = docExistsInScope(COL_PEOPLE, p.id, tenantId)
                     if ((!existsCloud && canAddCitizen) || (existsCloud && canEditCitizen)) {
                         upsertCitizen(p)
                         synced++
@@ -1056,7 +1070,7 @@ class FirestoreCloudRepository(
             // 6. identity_documents (depends on people; updates reserved for Admin)
             for (doc in localDb.identityDocumentDao().getAllRaw()) {
                 try {
-                    val existsCloud = docExistsInScope(COL_IDENTITY_DOCUMENTS, doc.id, user.uid)
+                    val existsCloud = docExistsInScope(COL_IDENTITY_DOCUMENTS, doc.id, tenantId)
                     if ((!existsCloud && canAddCitizen) || (existsCloud && isAdmin)) {
                         upsertIdentityDocument(doc)
                         synced++
@@ -1070,7 +1084,7 @@ class FirestoreCloudRepository(
         // Pull remote citizens before card records so a newly linked phone can scan QR codes offline.
         if (canAddCitizen || canEditCitizen) {
             try {
-                synced += pullCitizens(localDb, user.uid)
+                synced += pullCitizens(localDb, tenantId)
             } catch (_: Exception) {
                 failed++
             }
@@ -1081,7 +1095,7 @@ class FirestoreCloudRepository(
             for (card in localDb.citizenCardDao().getAllRaw()) {
                 if (card.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
-                    val existsCloud = docExistsInScope(COL_CITIZEN_CARDS, card.id, user.uid)
+                    val existsCloud = docExistsInScope(COL_CITIZEN_CARDS, card.id, tenantId)
                     if ((!existsCloud && canAddCitizen) || (existsCloud && canEditCitizen) || isAdmin) {
                         upsertCitizenCard(card)
                         localDb.citizenCardDao().upsert(card.copy(syncStatus = SyncStatus.SYNCED.dbValue))
@@ -1092,7 +1106,7 @@ class FirestoreCloudRepository(
                 }
             }
             try {
-                synced += pullCitizenCards(localDb, user.uid)
+                synced += pullCitizenCards(localDb, tenantId)
             } catch (_: Exception) {
                 failed++
             }
