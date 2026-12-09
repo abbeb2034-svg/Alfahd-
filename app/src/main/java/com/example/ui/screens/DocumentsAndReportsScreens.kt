@@ -209,7 +209,7 @@ fun IdCardScreen(
             onClick = {
                 scope.launch {
                     val file = withContext(Dispatchers.IO) {
-                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings)
+                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings, currentCard)
                     }
                     OfficialAssetsHelper.printPdfFile(context, file, "طباعة بطاقة ${p.fullName}")
                 }
