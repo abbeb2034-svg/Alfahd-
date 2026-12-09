@@ -230,3 +230,20 @@ data class CloudSyncMetadata(
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
+
+
+@IgnoreExtraProperties
+data class CloudCitizenCard(
+    @DocumentId val id: String = "",
+    val ownerUid: String = "",
+    val personId: String = "",
+    val issueDate: Long = 0L,
+    val expiryDate: Long = 0L,
+    val status: String = "ACTIVE",
+    val replacedByCardId: String? = null,
+    val createdByName: String = "",
+    val updatedByName: String = "",
+    val notes: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null,
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
