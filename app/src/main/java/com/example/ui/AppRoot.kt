@@ -32,9 +32,10 @@ import com.example.ui.navigation.*
 import com.example.ui.screens.*
 import com.example.ui.viewmodel.CloudSyncViewModel
 import com.example.ui.viewmodel.MainViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.flowOf
 
 private data class TopLevelNavTab(
     val label: String,
@@ -45,16 +46,46 @@ private data class TopLevelNavTab(
 
 @Composable
 fun AppRoot() {
-    val auth = remember { Firebase.auth }
-    val currentGoogleUser by auth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = auth.currentUser)
+    // Firebase is optional: installations built without google-services.json must still
+    // start and use the local Room database instead of crashing during composition.
+    val context = LocalContext.current
+    val auth = remember(context) {
+        FirebaseApp.getApps(context).firstOrNull()?.let { app ->
+            FirebaseAuth.getInstance(app)
+        }
+    }
+    val authState = remember(auth) { auth?.authStateFlow() ?: flowOf(null) }
+    val currentGoogleUser by authState.collectAsStateWithLifecycle(
+        initialValue = auth?.currentUser
+    )
 
     val gUser = currentGoogleUser
+    // Local Room authentication is the primary entry path. Google/Firebase is optional
+    // and is used only when a network-backed cloud session is available.
+    val mainViewModel: MainViewModel = viewModel(key = "local_device")
     if (gUser == null) {
-        GoogleAuthGateScreen(onAuthSuccess = {})
+        AuthenticatedAppContent(
+            viewModel = mainViewModel,
+            cloudSyncViewModel = null,
+            googleEmail = null,
+            googleDisplayName = null,
+            isGoogleEmailVerified = false
+        )
         return
     }
 
+    // A Google user can only exist when FirebaseAuth was initialized. Keep a
+    // defensive local-only fallback so a missing Firebase instance never crashes startup.
+    val firebaseAuth = auth ?: run {
+        AuthenticatedAppContent(
+            viewModel = mainViewModel,
+            cloudSyncViewModel = null,
+            googleEmail = null,
+            googleDisplayName = null,
+            isGoogleEmailVerified = false
+        )
+        return
+    }
     val uid = gUser.uid
     val googleEmail = gUser.email
     key(uid) {
@@ -68,13 +99,12 @@ fun AppRoot() {
                     val databaseId = app.getString(R.string.firestore_database_id)
                     val firestore = FirebaseFirestore.getInstance(databaseId)
                     CloudSyncViewModel(
-                        cloudRepo = FirestoreCloudRepository(firestore, auth),
+                        cloudRepo = FirestoreCloudRepository(firestore, firebaseAuth),
                         currentUserId = uid
                     )
                 }
             }
         )
-        val mainViewModel: MainViewModel = viewModel(key = "local_$uid")
         AuthenticatedAppContent(
             viewModel = mainViewModel,
             cloudSyncViewModel = cloudSyncViewModel,
@@ -88,7 +118,7 @@ fun AppRoot() {
 @Composable
 private fun AuthenticatedAppContent(
     viewModel: MainViewModel,
-    cloudSyncViewModel: CloudSyncViewModel,
+    cloudSyncViewModel: CloudSyncViewModel?,
     googleEmail: String?,
     googleDisplayName: String?,
     isGoogleEmailVerified: Boolean
@@ -146,20 +176,24 @@ private fun AuthenticatedAppContent(
     }
 
     val performCloudSync = {
-        cloudSyncViewModel.syncNow(viewModel.localDb) { msg ->
-            viewModel.showMessage(msg)
+        val cloudSync = cloudSyncViewModel
+        if (cloudSync == null) {
+            viewModel.showMessage("أنت تعمل محلياً؛ ستتم المزامنة عند توفر جلسة اتصال سحابية")
+        } else {
+            cloudSync.syncNow(viewModel.localDb) { msg -> viewModel.showMessage(msg) }
         }
     }
 
     val performGoogleSignOut = {
         viewModel.logout()
-        signOutGoogleAccount(credentialManager, scope)
+        if (cloudSyncViewModel != null) signOutGoogleAccount(credentialManager, scope)
     }
 
     val isAdmin = UserRole.fromDb(user.role) == UserRole.ADMIN
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDest = backStackEntry?.destination
+    var menuExpanded by remember { mutableStateOf(false) }
 
     val topTabs = remember {
         listOf(
@@ -174,20 +208,26 @@ private fun AuthenticatedAppContent(
         currentDest?.hasRoute<HomeRoute>() == true -> "سجل الفهد"
         currentDest?.hasRoute<CitizensRoute>() == true -> "إدارة المواطنين"
         currentDest?.hasRoute<CitizensImportRoute>() == true -> "استيراد المواطنين من إكسل"
+        currentDest?.hasRoute<MissingCitizensRoute>() == true -> "نواقص المواطنين"
+        currentDest?.hasRoute<NewCardsRoute>() == true -> "إصدار بطاقات جديدة"
+        currentDest?.hasRoute<NewFormsRoute>() == true -> "إصدار استمارات جديدة"
         currentDest?.hasRoute<CitizenFormRoute>() == true -> "نموذج بيانات المواطن"
         currentDest?.hasRoute<CitizenDetailRoute>() == true -> "ملف المواطن"
         currentDest?.hasRoute<NeighborhoodsRoute>() == true -> "الحارات والمربعات السكنية"
+        currentDest?.hasRoute<AddNeighborhoodRoute>() == true -> "إضافة حارة جديدة"
+        currentDest?.hasRoute<AddSquareRoute>() == true -> "إضافة مربع جديد"
         currentDest?.hasRoute<AqilsRoute>() == true -> "إدارة عقال الحارات"
         currentDest?.hasRoute<RepresentativesRoute>() == true -> "إدارة مندوبي المربعات"
         currentDest?.hasRoute<UsersRoute>() == true -> "المستخدمون والصلاحيات"
         currentDest?.hasRoute<AidProgramsRoute>() == true -> "المساعدات والإعانات"
         currentDest?.hasRoute<AidDetailRoute>() == true -> "المستفيدون والتوزيع"
         currentDest?.hasRoute<IdCardRoute>() == true -> "البطاقة التعريفية"
+        currentDest?.hasRoute<CardLookupRoute>() == true -> "قراءة رمز البطاقة"
         currentDest?.hasRoute<CitizenFormExportRoute>() == true -> "استمارة المواطن الرسمية"
         currentDest?.hasRoute<ReportsRoute>() == true -> "الكشوفات والتقارير"
         currentDest?.hasRoute<SearchFilterRoute>() == true -> "البحث والتصفية"
         currentDest?.hasRoute<BackupRestoreRoute>() == true -> "النسخ الاحتياطي والاستعادة"
-        currentDest?.hasRoute<SettingsRoute>() == true -> "إعدادات التطبيق"
+        currentDest?.hasRoute<SettingsRoute>() == true -> "الهوية البصرية والإعدادات"
         currentDest?.hasRoute<AuditLogsRoute>() == true -> "سجل العمليات"
         else -> "سجل الفهد"
     }
@@ -208,7 +248,52 @@ private fun AuthenticatedAppContent(
                     canNavigateBack = !isTopLevel,
                     onBack = { navController.popBackStack() },
                     pendingSyncCount = metrics.pendingSyncCount,
-                    onSyncClick = performCloudSync
+                    onSyncClick = performCloudSync,
+                    actions = {
+                        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = {
+                                    menuExpanded = false
+                                    navController.navigate(HomeRoute) {
+                                        popUpTo(HomeRoute) { inclusive = false }
+                                        launchSingleTop = true
+                                    }
+                                },
+                                modifier = Modifier.testTag("global_home_button")
+                            ) {
+                                Icon(Icons.Filled.Home, contentDescription = "العودة إلى الرئيسية")
+                            }
+                            Box {
+                            IconButton(onClick = { menuExpanded = true }, modifier = Modifier.testTag("main_sections_menu")) {
+                                Icon(Icons.Filled.Menu, contentDescription = "القائمة الرئيسية")
+                            }
+                            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
+                                fun go(route: Any) {
+                                    menuExpanded = false
+                                    navController.navigate(route) { launchSingleTop = true }
+                                }
+                                DropdownMenuItem(text = { Text("المواطنون", color = MaterialTheme.colorScheme.primary) }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("قائمة المواطنين") }, onClick = { go(CitizensRoute) })
+                                DropdownMenuItem(text = { Text("إضافة مواطن") }, onClick = { go(CitizenFormRoute(null)) })
+                                DropdownMenuItem(text = { Text("نواقص المواطنين") }, onClick = { go(MissingCitizensRoute) })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("الحارات") }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("إدارة الحارات والمربعات") }, onClick = { go(NeighborhoodsRoute) })
+                                DropdownMenuItem(text = { Text("إضافة حارة جديدة") }, onClick = { go(AddNeighborhoodRoute) })
+                                DropdownMenuItem(text = { Text("إضافة مربع جديد") }, onClick = { go(AddSquareRoute) })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("الملفات") }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("التقارير") }, onClick = { go(ReportsRoute) })
+                                DropdownMenuItem(text = { Text("إصدار بطاقات جديدة") }, onClick = { go(NewCardsRoute) })
+                                DropdownMenuItem(text = { Text("إصدار استمارات جديدة") }, onClick = { go(NewFormsRoute) })
+                                HorizontalDivider()
+                                DropdownMenuItem(text = { Text("لوحة التحكم") }, onClick = {}, enabled = false)
+                                DropdownMenuItem(text = { Text("الهوية البصرية") }, onClick = { go(SettingsRoute) })
+                                DropdownMenuItem(text = { Text("المستخدمون") }, onClick = { go(UsersRoute) })
+                            }
+                            }
+                        }
+                    }
                 )
             },
             bottomBar = {
@@ -299,7 +384,29 @@ private fun AuthenticatedAppContent(
                                 canAdd = isAdmin || permissions.canAddCitizen,
                                 onAddCitizen = { navController.navigate(CitizenFormRoute(null)) },
                                 onImportExcel = { navController.navigate(CitizensImportRoute) },
+                                onScanCard = { navController.navigate(CardLookupRoute) },
                                 onSelectCitizen = { id -> navController.navigate(CitizenDetailRoute(id)) }
+                            )
+                        }
+                        composable<MissingCitizensRoute> {
+                            MissingCitizensScreen(viewModel = viewModel, onSelectCitizen = { id ->
+                                navController.navigate(CitizenFormRoute(id))
+                            })
+                        }
+                        composable<NewCardsRoute> {
+                            CitizenDocumentPickerScreen(
+                                viewModel = viewModel,
+                                title = "إصدار بطاقات جديدة",
+                                documentLabel = "البطاقة التعريفية",
+                                onSelectCitizen = { id -> navController.navigate(IdCardRoute(id)) }
+                            )
+                        }
+                        composable<NewFormsRoute> {
+                            CitizenDocumentPickerScreen(
+                                viewModel = viewModel,
+                                title = "إصدار استمارات جديدة",
+                                documentLabel = "الاستمارة الرسمية",
+                                onSelectCitizen = { id -> navController.navigate(CitizenFormExportRoute(id)) }
                             )
                         }
                         composable<CitizensImportRoute> {
@@ -346,6 +453,12 @@ private fun AuthenticatedAppContent(
                                 canManage = isAdmin || permissions.canManageAreas
                             )
                         }
+                        composable<AddNeighborhoodRoute> {
+                            NeighborhoodsScreen(viewModel = viewModel, canManage = isAdmin || permissions.canManageAreas, initialAction = "neighborhood")
+                        }
+                        composable<AddSquareRoute> {
+                            NeighborhoodsScreen(viewModel = viewModel, canManage = isAdmin || permissions.canManageAreas, initialAction = "square")
+                        }
                         composable<AqilsRoute> {
                             AqilsScreen(viewModel = viewModel)
                         }
@@ -356,7 +469,8 @@ private fun AuthenticatedAppContent(
                             UsersScreen(
                                 viewModel = viewModel,
                                 onProfileSaved = { savedProfile ->
-                                    cloudSyncViewModel.syncSingleProfile(savedProfile)
+                                    cloudSyncViewModel?.syncSingleProfile(savedProfile)
+                                        ?: viewModel.showMessage("تم الحفظ محلياً وستتم المزامنة عند توفر الاتصال")
                                 }
                             )
                         }
@@ -372,7 +486,18 @@ private fun AuthenticatedAppContent(
                             AidDetailScreen(
                                 programId = args.programId,
                                 viewModel = viewModel,
-                                canManageAid = isAdmin || permissions.canManageAid
+                                canManageAid = isAdmin || permissions.canManageAid,
+                                onOpenDelivery = { progId -> navController.navigate(AidDeliveryRoute(progId)) }
+                            )
+                        }
+                        composable<AidDeliveryRoute> { entry ->
+                            val args = entry.toRoute<AidDeliveryRoute>()
+                            AidDeliveryScreen(programId = args.programId, viewModel = viewModel)
+                        }
+                        composable<CardLookupRoute> {
+                            CardLookupScreen(
+                                viewModel = viewModel,
+                                onCitizenFound = { id -> navController.navigate(CitizenDetailRoute(id)) }
                             )
                         }
                         composable<IdCardRoute> { entry ->

@@ -202,6 +202,37 @@ data class IdentityDocumentEntity(
 
 @Serializable
 @Entity(
+    tableName = "citizen_cards",
+    foreignKeys = [
+        ForeignKey(
+            entity = PersonEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["personId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["personId"]), Index(value = ["personId", "status"])]
+)
+data class CitizenCardEntity(
+    @PrimaryKey val id: String,
+    val personId: String,
+    val issueDate: Long = System.currentTimeMillis(),
+    val expiryDate: Long,
+    val status: String = "ACTIVE", // ACTIVE, DISABLED, CANCELLED, EXPIRED
+    val replacedByCardId: String? = null,
+    val createdBy: String? = null,
+    val createdByName: String = "",
+    val updatedBy: String? = null,
+    val updatedByName: String = "",
+    val notes: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+    val syncStatus: String = SyncStatus.PENDING.dbValue,
+    val syncVersion: Long = 1L
+)
+
+@Serializable
+@Entity(
     tableName = "aid_programs",
     indices = [
         Index(value = ["distributionDate"]),

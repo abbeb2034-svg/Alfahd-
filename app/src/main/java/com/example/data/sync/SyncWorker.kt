@@ -12,7 +12,9 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.example.data.local.AppDatabase
-import com.example.data.repository.RegistryRepository
+import com.example.data.remote.FirestoreCloudRepository
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import java.util.concurrent.TimeUnit
 
 class SyncWorker(
@@ -22,9 +24,21 @@ class SyncWorker(
 
     override suspend fun doWork(): Result {
         val db = AppDatabase.getInstance(applicationContext)
-        val repo = RegistryRepository(applicationContext, db)
-        val summary = repo.syncPendingWithSupabase(actor = null)
-        return if (summary.failed > 0) Result.retry() else Result.success()
+        val settings = db.appSettingsDao().getSettingsOnce()
+            ?: return Result.success()
+        if (!settings.autoSyncEnabled) return Result.success()
+
+        // Local-only installations remain fully usable; cloud sync waits for Firebase setup
+        // and an authenticated Google session without damaging the local queue.
+        if (FirebaseApp.getApps(applicationContext).isEmpty()) return Result.success()
+        if (FirebaseAuth.getInstance().currentUser == null) return Result.retry()
+
+        return try {
+            val summary = FirestoreCloudRepository(applicationContext).syncLocalDatabase(db)
+            if (summary.failed > 0) Result.retry() else Result.success()
+        } catch (_: Exception) {
+            Result.retry()
+        }
     }
 
     companion object {

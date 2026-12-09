@@ -9,6 +9,8 @@ import kotlinx.serialization.Serializable
 @Serializable data class CitizenFormRoute(val personId: String? = null)
 @Serializable data class CitizenDetailRoute(val personId: String)
 @Serializable data object NeighborhoodsRoute
+@Serializable data object AddNeighborhoodRoute
+@Serializable data object AddSquareRoute
 @Serializable data object AqilsRoute
 @Serializable data object RepresentativesRoute
 @Serializable data object UsersRoute
@@ -21,3 +23,10 @@ import kotlinx.serialization.Serializable
 @Serializable data object BackupRestoreRoute
 @Serializable data object SettingsRoute
 @Serializable data object AuditLogsRoute
+
+@Serializable data object MissingCitizensRoute
+@Serializable data object NewCardsRoute
+@Serializable data object NewFormsRoute
+@Serializable data object CardLookupRoute
+
+@Serializable data class AidDeliveryRoute(val programId: String)

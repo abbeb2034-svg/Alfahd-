@@ -84,6 +84,9 @@ interface ResidentialSquareDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<ResidentialSquareEntity>)
 
+    @Query("UPDATE residential_squares SET isDeleted = 1, updatedAt = :ts, syncStatus = 'Pending' WHERE id = :id")
+    suspend fun softDelete(id: String, ts: Long = System.currentTimeMillis())
+
     @Query("SELECT COUNT(*) FROM residential_squares WHERE isDeleted = 0")
     fun observeCount(): Flow<Int>
 }
@@ -201,6 +204,30 @@ interface IdentityDocumentDao {
 
     @Query("DELETE FROM identity_documents WHERE personId = :personId")
     suspend fun deleteAllForPerson(personId: String)
+}
+
+@Dao
+interface CitizenCardDao {
+    @Query("SELECT * FROM citizen_cards WHERE personId = :personId ORDER BY issueDate DESC, createdAt DESC")
+    fun observeForPerson(personId: String): Flow<List<CitizenCardEntity>>
+
+    @Query("SELECT * FROM citizen_cards WHERE personId = :personId ORDER BY issueDate DESC, createdAt DESC")
+    suspend fun getForPersonOnce(personId: String): List<CitizenCardEntity>
+
+    @Query("SELECT * FROM citizen_cards")
+    suspend fun getAllRaw(): List<CitizenCardEntity>
+
+    @Query("SELECT * FROM citizen_cards WHERE id = :id LIMIT 1")
+    suspend fun findById(id: String): CitizenCardEntity?
+
+    @Query("SELECT * FROM citizen_cards WHERE personId = :personId AND status = 'ACTIVE' ORDER BY issueDate DESC LIMIT 1")
+    suspend fun findActiveForPerson(personId: String): CitizenCardEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(item: CitizenCardEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(items: List<CitizenCardEntity>)
 }
 
 @Dao

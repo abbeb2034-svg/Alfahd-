@@ -19,6 +19,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.*
 import com.example.export.*
@@ -41,7 +44,11 @@ fun IdCardScreen(
     val squares by viewModel.squares.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
+    val cards by viewModel.repo.observeCitizenCards(personId).collectAsStateWithLifecycle(initialValue = emptyList())
+    var cardActionMessage by remember(personId) { mutableStateOf("") }
+    var expiryInput by remember(personId) { mutableStateOf("") }
 
+    val currentCard = cards.firstOrNull { it.status == "ACTIVE" && it.expiryDate > System.currentTimeMillis() }
     val p = person
     if (p == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
@@ -50,8 +57,18 @@ fun IdCardScreen(
 
     val nName = neighborhoods.firstOrNull { it.id == p.neighborhoodId }?.name ?: ""
     val sName = squares.firstOrNull { it.id == p.squareId }?.name ?: ""
-    val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt) {
-        CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings)
+    val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt, currentCard?.id, currentCard?.updatedAt) {
+        CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings, currentCard)
+    }
+    var autoSaveMessage by remember(p.id) { mutableStateOf("جارٍ حفظ نسخة البطاقة في الهاتف...") }
+    LaunchedEffect(p.id, p.updatedAt, nName, sName, settings.updatedAt, currentCard?.id, currentCard?.updatedAt) {
+        autoSaveMessage = try {
+            withContext(Dispatchers.IO) {
+                CitizenCardGenerator.saveCardToPhone(context, p, nName, sName, settings, currentCard)
+            }.let { "تم حفظ البطاقة تلقائياً باسم: $it داخل Pictures/سجل الفهد" }
+        } catch (e: Exception) {
+            "تعذر الحفظ التلقائي: ${e.localizedMessage ?: "تحقق من إصدار Android ومساحة الهاتف"}"
+        }
     }
 
     Column(
@@ -71,12 +88,85 @@ fun IdCardScreen(
                 contentDescription = "البطاقة التعريفية للمواطن ${p.fullName}",
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1080f / 660f),
+                    .aspectRatio(1536f / 1024f),
                 contentScale = ContentScale.Fit
             )
         }
+
+        Card(border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)) {
+            Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("إدارة البطاقة الصادرة", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+                val activeCard = cards.firstOrNull { it.status == "ACTIVE" && it.expiryDate > System.currentTimeMillis() }
+                if (activeCard == null) {
+                    Text("لا توجد بطاقة سارية حالياً.")
+                    OutlinedTextField(value = expiryInput, onValueChange = { expiryInput = it },
+                        label = { Text("تاريخ الانتهاء (yyyy/MM/dd) — اتركه فارغاً لسنة") },
+                        modifier = Modifier.fillMaxWidth(), singleLine = true)
+                    Button(onClick = {
+                        scope.launch {
+                            runCatching {
+                                val expiry = expiryInput.trim().takeIf { it.isNotEmpty() }?.let {
+                                    java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale.US).apply { isLenient = false }.parse(it)?.time
+                                        ?: throw IllegalArgumentException("صيغة التاريخ غير صحيحة")
+                                }
+                                viewModel.repo.issueCitizenCard(currentUser ?: error("يجب تسجيل الدخول"), p.id, expiry)
+                            }.onSuccess { cardActionMessage = "تم إصدار البطاقة وحفظ سجلها." }
+                                .onFailure { cardActionMessage = it.localizedMessage ?: "تعذر إصدار البطاقة" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth(), enabled = currentUser != null) { Text("إصدار بطاقة جديدة") }
+                } else {
+                    val statusText = when (viewModel.repo.effectiveCitizenCardStatus(activeCard)) {
+                        "ACTIVE" -> "سارية"; "DISABLED" -> "معطلة"; "CANCELLED" -> "ملغاة نهائياً"; else -> "منتهية"
+                    }
+                    Text("الحالة: " + statusText)
+                    Text("تاريخ الإصدار: " + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale("ar")).format(java.util.Date(activeCard.issueDate)))
+                    Text("تاريخ الانتهاء: " + java.text.SimpleDateFormat("yyyy/MM/dd", java.util.Locale("ar")).format(java.util.Date(activeCard.expiryDate)))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                runCatching { viewModel.repo.updateCitizenCardStatus(currentUser ?: error("يجب تسجيل الدخول"), activeCard.id, "DISABLED") }
+                                    .onSuccess { cardActionMessage = "تم تعطيل البطاقة." }.onFailure { cardActionMessage = it.localizedMessage ?: "تعذر التعطيل" }
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("تعطيل") }
+                        OutlinedButton(onClick = {
+                            scope.launch {
+                                runCatching { viewModel.repo.updateCitizenCardStatus(currentUser ?: error("يجب تسجيل الدخول"), activeCard.id, "CANCELLED") }
+                                    .onSuccess { cardActionMessage = "تم إلغاء البطاقة نهائياً." }.onFailure { cardActionMessage = it.localizedMessage ?: "تعذر الإلغاء" }
+                            }
+                        }, modifier = Modifier.weight(1f)) { Text("إلغاء نهائي") }
+                    }
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            runCatching { viewModel.repo.replaceCitizenCard(currentUser ?: error("يجب تسجيل الدخول"), activeCard.id) }
+                                .onSuccess { cardActionMessage = "تم إصدار بطاقة بديلة مع الاحتفاظ بسجل السابقة." }
+                                .onFailure { cardActionMessage = it.localizedMessage ?: "تعذر إصدار البديل" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("إصدار بطاقة بديلة") }
+                }
+                cards.filter { it.status == "DISABLED" && it.expiryDate > System.currentTimeMillis() }.forEach { oldCard ->
+                    OutlinedButton(onClick = {
+                        scope.launch {
+                            runCatching { viewModel.repo.updateCitizenCardStatus(currentUser ?: error("يجب تسجيل الدخول"), oldCard.id, "ACTIVE") }
+                                .onSuccess { cardActionMessage = "تمت إعادة تفعيل البطاقة." }.onFailure { cardActionMessage = it.localizedMessage ?: "تعذرت إعادة التفعيل" }
+                        }
+                    }, modifier = Modifier.fillMaxWidth()) { Text("إعادة تفعيل البطاقة المعطلة") }
+                }
+                if (cards.isNotEmpty()) {
+                    Text("سجل البطاقات السابقة", style = MaterialTheme.typography.titleSmall)
+                    cards.forEach { old ->
+                        val label = when (viewModel.repo.effectiveCitizenCardStatus(old)) {
+                            "ACTIVE" -> "سارية"; "DISABLED" -> "معطلة"; "CANCELLED" -> "ملغاة نهائياً"; else -> "منتهية"
+                        }
+                        Text("• " + old.id.take(8) + " — " + label)
+                    }
+                }
+                if (cardActionMessage.isNotBlank()) Text(cardActionMessage, color = MaterialTheme.colorScheme.primary)
+            }
+        }
+
+        Text(autoSaveMessage, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         Text(
-            "ملاحظة أمنية: رمز QR يحتوي على المعرّف الداخلي للمواطن فقط (${p.id}).",
+            "رمز QR والباركود يحملان معرّفاً داخلياً فريداً للمواطن نفسه، ولا يحتويان على بياناته الشخصية.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -85,10 +175,10 @@ fun IdCardScreen(
             onClick = {
                 scope.launch {
                     val file = withContext(Dispatchers.IO) {
-                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings)
+                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings, currentCard)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PDF", "بطاقة تعريفية: ${p.fullName}") }
-                    OfficialAssetsHelper.shareFile(context, file, "application/pdf", "مشاركة البطاقة PDF")
+                    OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
                 }
             },
             modifier = Modifier.fillMaxWidth().testTag("export_card_pdf_button")
@@ -102,10 +192,10 @@ fun IdCardScreen(
             onClick = {
                 scope.launch {
                     val file = withContext(Dispatchers.IO) {
-                        CitizenCardGenerator.exportCardPng(context, p, nName, sName, settings)
+                        CitizenCardGenerator.exportCardPng(context, p, nName, sName, settings, currentCard)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PNG", "صورة بطاقة: ${p.fullName}") }
-                    OfficialAssetsHelper.shareFile(context, file, "image/png", "مشاركة صورة البطاقة عالية الجودة")
+                    OfficialAssetsHelper.saveFileToPhone(context, file, "image/png")
                 }
             },
             modifier = Modifier.fillMaxWidth().testTag("export_card_png_button")
@@ -119,7 +209,7 @@ fun IdCardScreen(
             onClick = {
                 scope.launch {
                     val file = withContext(Dispatchers.IO) {
-                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings)
+                        CitizenCardGenerator.exportCardPdf(context, p, nName, sName, settings, currentCard)
                     }
                     OfficialAssetsHelper.printPdfFile(context, file, "طباعة بطاقة ${p.fullName}")
                 }
@@ -188,7 +278,7 @@ fun CitizenFormExportScreen(
                         CitizenFormPdfGenerator.generateSinglePageFormPdf(context, p, nName, sName, docs, settings)
                     }
                     currentUser?.let { viewModel.repo.recordExportAudit(it, "PDF", "استمارة مواطن: ${p.fullName}") }
-                    OfficialAssetsHelper.shareFile(context, file, "application/pdf", "مشاركة استمارة المواطن PDF")
+                    OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
                 }
             },
             modifier = Modifier.fillMaxWidth().testTag("export_citizen_form_pdf_button")
@@ -376,7 +466,7 @@ fun ReportsScreen(
                             Button(
                                 onClick = {
                                     viewModel.exportReportPdf(currentReport, landscape) { file ->
-                                        OfficialAssetsHelper.shareFile(context, file, "application/pdf", "مشاركة الكشف PDF")
+                                        OfficialAssetsHelper.saveFileToPhone(context, file, "application/pdf")
                                     }
                                 },
                                 enabled = !isBusy,
@@ -389,12 +479,7 @@ fun ReportsScreen(
                             Button(
                                 onClick = {
                                     viewModel.exportReportExcel(currentReport, landscape) { file ->
-                                        OfficialAssetsHelper.shareFile(
-                                            context,
-                                            file,
-                                            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                                            "مشاركة ملف Excel"
-                                        )
+                                        OfficialAssetsHelper.saveFileToPhone(context, file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
                                     }
                                 },
                                 enabled = !isBusy,
@@ -450,5 +535,66 @@ fun ReportsScreen(
                 }
             }
         }
+    }
+}
+
+
+/**
+ * Accepts input from a USB/Bluetooth QR or Code-128 reader operating as a keyboard.
+ * The scanned token is the citizen UUID printed in both symbols.
+ */
+@Composable
+fun CardLookupScreen(
+    viewModel: MainViewModel,
+    onCitizenFound: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var token by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("وجّه قارئ QR أو الباركود إلى الرمز الموجود على البطاقة") }
+    var searching by remember { mutableStateOf(false) }
+
+    fun lookup() {
+        val value = token.trim()
+        if (value.isBlank() || searching) return
+        scope.launch {
+            searching = true
+            message = "جارٍ البحث في قاعدة بيانات هذا الجهاز..."
+            try {
+                val person = withContext(Dispatchers.IO) {
+                    viewModel.localDb.personDao().findById(value)
+                }
+                if (person != null && !person.isDeleted) {
+                    message = "تم العثور على المواطن: ${person.fullName}"
+                    onCitizenFound(person.id)
+                } else {
+                    message = "لم يُعثر على مواطن بهذا الرمز على هذا الجهاز. تأكد من المزامنة أو من الرمز."
+                }
+            } catch (e: Exception) {
+                message = "تعذر قراءة سجل المواطن: ${e.localizedMessage ?: "خطأ غير معروف"}"
+            } finally {
+                searching = false
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Text("قراءة بطاقة المواطن", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.primary)
+        Text("يدعم قارئ QR أو الباركود المتصل بالهاتف أو الكمبيوتر ويعمل كلوحة مفاتيح. امسح الرمز وسيُفتح ملف المواطن المطابق.")
+        OutlinedTextField(
+            value = token,
+            onValueChange = { token = it; message = "جاهز لقراءة الرمز" },
+            modifier = Modifier.fillMaxWidth().testTag("citizen_card_scan_input"),
+            label = { Text("الرمز المقروء") },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { lookup() })
+        )
+        Button(onClick = { lookup() }, enabled = token.isNotBlank() && !searching, modifier = Modifier.fillMaxWidth()) {
+            Text(if (searching) "جارٍ البحث..." else "جلب بيانات المواطن")
+        }
+        Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

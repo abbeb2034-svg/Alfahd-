@@ -1,6 +1,7 @@
 package com.example.data.remote
 
 import android.content.Context
+import androidx.room.withTransaction
 import com.example.R
 import com.example.data.local.*
 import com.example.data.repository.SyncSummary
@@ -37,13 +38,14 @@ class FirestoreCloudRepository(
     private val jsonParser = Json { ignoreUnknownKeys = true }
 
     companion object {
-        const val BOOTSTRAP_ADMIN_EMAIL = "abbeb2031@gmail.com"
+        const val BOOTSTRAP_ADMIN_EMAIL = "abbeb2034@gmail.com"
         const val COL_PROFILES = "profiles"
         const val COL_NEIGHBORHOODS = "neighborhoods"
         const val COL_RESIDENTIAL_SQUARES = "residential_squares"
         const val COL_REPRESENTATIVES = "representatives"
         const val COL_PEOPLE = "people"
         const val COL_IDENTITY_DOCUMENTS = "identity_documents"
+        const val COL_CITIZEN_CARDS = "citizen_cards"
         const val COL_AID_PROGRAMS = "aid_programs"
         const val COL_AID_BENEFICIARIES = "aid_beneficiaries"
         const val COL_AID_DISTRIBUTIONS = "aid_distributions"
@@ -104,6 +106,7 @@ class FirestoreCloudRepository(
     fun observeSquares(): Flow<List<CloudResidentialSquare>> = observeCollection(COL_RESIDENTIAL_SQUARES)
     fun observeRepresentatives(): Flow<List<CloudRepresentativeHistory>> = observeCollection(COL_REPRESENTATIVES)
     fun observeCitizens(): Flow<List<CloudCitizen>> = observeCollection(COL_PEOPLE)
+    fun observeCitizenCards(): Flow<List<CloudCitizenCard>> = observeCollection(COL_CITIZEN_CARDS)
     fun observeIdentityDocuments(): Flow<List<CloudIdentityDocument>> = observeCollection(COL_IDENTITY_DOCUMENTS)
     fun observeAidPrograms(): Flow<List<CloudAidProgram>> = observeCollection(COL_AID_PROGRAMS)
     fun observeAidBeneficiaries(): Flow<List<CloudAidBeneficiary>> = observeCollection(COL_AID_BENEFICIARIES)
@@ -532,6 +535,33 @@ class FirestoreCloudRepository(
         }
     }
 
+    suspend fun upsertCitizenCard(entity: CitizenCardEntity) {
+        val uid = requireUserId()
+        val docRef = db.collection(COL_CITIZEN_CARDS).document(entity.id)
+        val payload = mapOf<String, Any>(
+            "ownerUid" to uid,
+            "personId" to entity.personId,
+            "issueDate" to entity.issueDate,
+            "expiryDate" to entity.expiryDate,
+            "status" to entity.status,
+            "createdByName" to entity.createdByName.take(150),
+            "updatedByName" to entity.updatedByName.take(150),
+            "notes" to entity.notes.take(500),
+            "updatedAt" to FieldValue.serverTimestamp(),
+            "syncVersion" to entity.syncVersion.coerceAtLeast(1L)
+        ) + (entity.replacedByCardId?.let { mapOf("replacedByCardId" to it) } ?: emptyMap())
+        try {
+            val exists = docExistsInScope(COL_CITIZEN_CARDS, entity.id, uid)
+            if (exists) docRef.update(payload).await()
+            else docRef.set(payload + ("createdAt" to FieldValue.serverTimestamp())).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            throw e
+        }
+    }
+
     suspend fun upsertAidProgram(entity: AidProgramEntity) {
         val uid = requireUserId()
         val docRef = db.collection(COL_AID_PROGRAMS).document(entity.id)
@@ -772,6 +802,165 @@ class FirestoreCloudRepository(
         }
     }
 
+    /**
+     * Imports parent area records first. Firestore rules scope reads to the signed-in owner;
+     * pending local edits are preserved.
+     */
+    private suspend fun pullNeighborhoods(localDb: AppDatabase, uid: String): Int {
+        val snapshot = scopedQuery(COL_NEIGHBORHOODS, uid).get().await()
+        var imported = 0
+        localDb.withTransaction {
+            val updates = mutableListOf<NeighborhoodEntity>()
+            for (document in snapshot.documents) {
+                val cloud = document.toObject(CloudNeighborhood::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: continue
+                if (cloud.ownerUid != uid || cloud.id.isBlank()) continue
+                val local = localDb.neighborhoodDao().findById(cloud.id)
+                if (local != null && local.syncStatus != SyncStatus.SYNCED.dbValue) continue
+                val updatedAt = cloud.updatedAt?.toDate()?.time ?: 0L
+                if (local != null && updatedAt > 0L && local.updatedAt > updatedAt) continue
+                updates += NeighborhoodEntity(
+                    id = cloud.id, name = cloud.name, governorate = cloud.governorate.orEmpty(),
+                    district = cloud.district.orEmpty(), aqilProfileId = cloud.aqilProfileId,
+                    aqilName = cloud.aqilName.orEmpty(), aqilPhone = cloud.aqilPhone.orEmpty(),
+                    notes = cloud.notes.orEmpty(), createdBy = local?.createdBy,
+                    createdByName = cloud.createdByName ?: local?.createdByName.orEmpty(),
+                    isDeleted = cloud.isDeleted,
+                    createdAt = cloud.createdAt?.toDate()?.time ?: local?.createdAt ?: updatedAt,
+                    updatedAt = updatedAt.takeIf { it > 0L } ?: local?.updatedAt ?: System.currentTimeMillis(),
+                    syncStatus = SyncStatus.SYNCED.dbValue, syncVersion = cloud.syncVersion.coerceAtLeast(1L)
+                )
+            }
+            if (updates.isNotEmpty()) { localDb.neighborhoodDao().upsertAll(updates); imported = updates.size }
+        }
+        return imported
+    }
+
+    private suspend fun pullResidentialSquares(localDb: AppDatabase, uid: String): Int {
+        val snapshot = scopedQuery(COL_RESIDENTIAL_SQUARES, uid).get().await()
+        var imported = 0
+        localDb.withTransaction {
+            val updates = mutableListOf<ResidentialSquareEntity>()
+            for (document in snapshot.documents) {
+                val cloud = document.toObject(CloudResidentialSquare::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: continue
+                if (cloud.ownerUid != uid || cloud.id.isBlank() || cloud.neighborhoodId.isBlank()) continue
+                if (localDb.neighborhoodDao().findById(cloud.neighborhoodId) == null) continue
+                val local = localDb.residentialSquareDao().findById(cloud.id)
+                if (local != null && local.syncStatus != SyncStatus.SYNCED.dbValue) continue
+                val updatedAt = cloud.updatedAt?.toDate()?.time ?: 0L
+                if (local != null && updatedAt > 0L && local.updatedAt > updatedAt) continue
+                updates += ResidentialSquareEntity(
+                    id = cloud.id, neighborhoodId = cloud.neighborhoodId, name = cloud.name,
+                    squareCode = cloud.squareCode.orEmpty(), representativeProfileId = cloud.representativeProfileId,
+                    representativeName = cloud.representativeName.orEmpty(), representativePhone = cloud.representativePhone.orEmpty(),
+                    notes = cloud.notes.orEmpty(), createdBy = local?.createdBy,
+                    createdByName = cloud.createdByName ?: local?.createdByName.orEmpty(),
+                    isDeleted = cloud.isDeleted,
+                    createdAt = cloud.createdAt?.toDate()?.time ?: local?.createdAt ?: updatedAt,
+                    updatedAt = updatedAt.takeIf { it > 0L } ?: local?.updatedAt ?: System.currentTimeMillis(),
+                    syncStatus = SyncStatus.SYNCED.dbValue, syncVersion = cloud.syncVersion.coerceAtLeast(1L)
+                )
+            }
+            if (updates.isNotEmpty()) { localDb.residentialSquareDao().upsertAll(updates); imported = updates.size }
+        }
+        return imported
+    }
+
+    private suspend fun pullCitizens(localDb: AppDatabase, uid: String): Int {
+        val snapshot = scopedQuery(COL_PEOPLE, uid).get().await()
+        var imported = 0
+        localDb.withTransaction {
+            val updates = mutableListOf<PersonEntity>()
+            for (document in snapshot.documents) {
+                val cloud = document.toObject(CloudCitizen::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE) ?: continue
+                if (cloud.ownerUid != uid || cloud.id.isBlank()) continue
+                if (localDb.neighborhoodDao().findById(cloud.neighborhoodId) == null) continue
+                if (localDb.residentialSquareDao().findById(cloud.squareId) == null) continue
+                val local = localDb.personDao().findById(cloud.id)
+                if (local != null && local.syncStatus != SyncStatus.SYNCED.dbValue) continue
+                val updatedAt = cloud.updatedAt?.toDate()?.time ?: 0L
+                if (local != null && updatedAt > 0L && local.updatedAt > updatedAt) continue
+                updates += PersonEntity(
+                    id = cloud.id,
+                    citizenCode = cloud.citizenCode.ifBlank { local?.citizenCode ?: cloud.id.take(16) },
+                    fullName = cloud.fullName.ifBlank { local?.fullName ?: "مواطن" },
+                    idType = cloud.idType ?: local?.idType ?: "بطاقة شخصية",
+                    nationalId = cloud.nationalId ?: local?.nationalId.orEmpty(),
+                    idIssueDate = cloud.idIssueDate ?: local?.idIssueDate.orEmpty(),
+                    phone = cloud.phone ?: local?.phone.orEmpty(),
+                    governorate = cloud.governorate ?: local?.governorate.orEmpty(),
+                    district = cloud.district ?: local?.district.orEmpty(),
+                    neighborhoodId = cloud.neighborhoodId, squareId = cloud.squareId,
+                    occupation = cloud.occupation ?: local?.occupation.orEmpty(),
+                    familySize = cloud.familySize.coerceIn(1L, 1000L).toInt(),
+                    housingType = cloud.housingType ?: local?.housingType ?: "مستأجر",
+                    housingStatus = cloud.housingStatus ?: local?.housingStatus ?: "مستقر",
+                    displacementDate = cloud.displacementDate ?: local?.displacementDate.orEmpty(),
+                    healthStatus = cloud.healthStatus ?: local?.healthStatus ?: "سليم",
+                    healthDetails = cloud.healthDetails ?: local?.healthDetails.orEmpty(),
+                    lastAidDate = cloud.lastAidDate ?: local?.lastAidDate.orEmpty(),
+                    notes = cloud.notes ?: local?.notes.orEmpty(), photoLocalPath = local?.photoLocalPath,
+                    createdBy = local?.createdBy, createdByName = cloud.createdByName ?: local?.createdByName.orEmpty(),
+                    updatedBy = local?.updatedBy, isDeleted = cloud.isDeleted,
+                    createdAt = cloud.createdAt?.toDate()?.time ?: local?.createdAt ?: updatedAt,
+                    updatedAt = updatedAt.takeIf { it > 0L } ?: local?.updatedAt ?: System.currentTimeMillis(),
+                    syncStatus = SyncStatus.SYNCED.dbValue, syncVersion = cloud.syncVersion.coerceAtLeast(1L)
+                )
+            }
+            if (updates.isNotEmpty()) { localDb.personDao().upsertAll(updates); imported = updates.size }
+        }
+        return imported
+    }
+
+    /**
+     * Pulls this signed-in owner's citizen cards into Room.
+     * Local unsynced records are never overwritten; parent citizens must already exist locally.
+     */
+    private suspend fun pullCitizenCards(localDb: AppDatabase, uid: String): Int {
+        val snapshot = scopedQuery(COL_CITIZEN_CARDS, uid).get().await()
+        var imported = 0
+        localDb.withTransaction {
+            val updates = mutableListOf<CitizenCardEntity>()
+            for (document in snapshot.documents) {
+                val cloud = document.toObject(
+                    CloudCitizenCard::class.java,
+                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+                ) ?: continue
+                // The bootstrap administrator can read all tenants; never mix them into one local database.
+                if (cloud.ownerUid != uid || cloud.id.isBlank() || cloud.personId.isBlank()) continue
+                if (localDb.personDao().findById(cloud.personId) == null) continue
+
+                val local = localDb.citizenCardDao().findById(cloud.id)
+                if (local != null && local.syncStatus != SyncStatus.SYNCED.dbValue) continue
+
+                val cloudUpdatedAt = cloud.updatedAt?.toDate()?.time ?: 0L
+                if (local != null && cloudUpdatedAt > 0L && local.updatedAt > cloudUpdatedAt) continue
+
+                updates += CitizenCardEntity(
+                    id = cloud.id,
+                    personId = cloud.personId,
+                    issueDate = cloud.issueDate,
+                    expiryDate = cloud.expiryDate,
+                    status = cloud.status,
+                    replacedByCardId = cloud.replacedByCardId,
+                    createdBy = local?.createdBy,
+                    createdByName = cloud.createdByName,
+                    updatedBy = local?.updatedBy,
+                    updatedByName = cloud.updatedByName,
+                    notes = cloud.notes,
+                    createdAt = cloud.createdAt?.toDate()?.time ?: local?.createdAt ?: cloud.issueDate,
+                    updatedAt = cloudUpdatedAt.takeIf { it > 0L } ?: local?.updatedAt ?: cloud.issueDate,
+                    syncStatus = SyncStatus.SYNCED.dbValue,
+                    syncVersion = cloud.syncVersion.coerceAtLeast(1L)
+                )
+            }
+            if (updates.isNotEmpty()) {
+                localDb.citizenCardDao().upsertAll(updates)
+                imported = updates.size
+            }
+        }
+        return imported
+    }
+
     suspend fun syncLocalDatabase(localDb: AppDatabase): SyncSummary = withContext(Dispatchers.IO) {
         val user = auth.currentUser
             ?: return@withContext SyncSummary(
@@ -840,6 +1029,16 @@ class FirestoreCloudRepository(
             }
         }
 
+        // Pull reference records in dependency order before citizens and their cards.
+        if (canAddCitizen || canEditCitizen || canManageAreas) {
+            try {
+                synced += pullNeighborhoods(localDb, user.uid)
+                synced += pullResidentialSquares(localDb, user.uid)
+            } catch (_: Exception) {
+                failed++
+            }
+        }
+
         // 5. people (depends on neighborhoods + residential_squares)
         if (canAddCitizen || canEditCitizen) {
             for (p in localDb.personDao().getAllRaw()) {
@@ -865,6 +1064,37 @@ class FirestoreCloudRepository(
                 } catch (_: Exception) {
                     failed++
                 }
+            }
+        }
+
+        // Pull remote citizens before card records so a newly linked phone can scan QR codes offline.
+        if (canAddCitizen || canEditCitizen) {
+            try {
+                synced += pullCitizens(localDb, user.uid)
+            } catch (_: Exception) {
+                failed++
+            }
+        }
+
+        // 6b. issued citizen cards: upload only local changes, then pull cloud changes.
+        if (canAddCitizen || canEditCitizen) {
+            for (card in localDb.citizenCardDao().getAllRaw()) {
+                if (card.syncStatus == SyncStatus.SYNCED.dbValue) continue
+                try {
+                    val existsCloud = docExistsInScope(COL_CITIZEN_CARDS, card.id, user.uid)
+                    if ((!existsCloud && canAddCitizen) || (existsCloud && canEditCitizen) || isAdmin) {
+                        upsertCitizenCard(card)
+                        localDb.citizenCardDao().upsert(card.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                        synced++
+                    }
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+            try {
+                synced += pullCitizenCards(localDb, user.uid)
+            } catch (_: Exception) {
+                failed++
             }
         }
 

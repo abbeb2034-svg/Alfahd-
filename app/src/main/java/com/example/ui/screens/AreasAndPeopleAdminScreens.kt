@@ -25,17 +25,25 @@ import com.example.util.SecurityUtils
 @Composable
 fun NeighborhoodsScreen(
     viewModel: MainViewModel,
-    canManage: Boolean
+    canManage: Boolean,
+    initialAction: String? = null
 ) {
     val neighborhoods by viewModel.neighborhoods.collectAsStateWithLifecycle()
     val squares by viewModel.squares.collectAsStateWithLifecycle()
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
 
-    var showNeighDialog by remember { mutableStateOf(false) }
+    var showNeighDialog by remember(initialAction) { mutableStateOf(initialAction == "neighborhood") }
     var editingNeigh by remember { mutableStateOf<NeighborhoodEntity?>(null) }
     var showSquareDialogForNeighId by remember { mutableStateOf<String?>(null) }
     var editingSquare by remember { mutableStateOf<ResidentialSquareEntity?>(null) }
+    var deleteNeighborhoodTarget by remember { mutableStateOf<NeighborhoodEntity?>(null) }
+    var deleteSquareTarget by remember { mutableStateOf<ResidentialSquareEntity?>(null) }
+    LaunchedEffect(initialAction, neighborhoods) {
+        if (initialAction == "square" && neighborhoods.size == 1) {
+            showSquareDialogForNeighId = neighborhoods.first().id
+        }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -82,6 +90,10 @@ fun NeighborhoodsScreen(
                                 ) {
                                     Icon(Icons.Filled.Edit, contentDescription = "تعديل الحارة")
                                 }
+                                IconButton(
+                                    onClick = { deleteNeighborhoodTarget = neigh },
+                                    modifier = Modifier.testTag("delete_neighborhood_${neigh.id}")
+                                ) { Icon(Icons.Filled.Delete, contentDescription = "حذف الحارة", tint = MaterialTheme.colorScheme.error) }
                             }
                         }
 
@@ -133,6 +145,12 @@ fun NeighborhoodsScreen(
                                         ) {
                                             Icon(Icons.Filled.Edit, contentDescription = "تعديل المربع", modifier = Modifier.size(18.dp))
                                         }
+                                        IconButton(
+                                            onClick = { deleteSquareTarget = sq },
+                                            modifier = Modifier.testTag("delete_square_${sq.id}")
+                                        ) {
+                                            Icon(Icons.Filled.Delete, contentDescription = "حذف المربع", tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
+                                        }
                                     }
                                 }
                             }
@@ -170,6 +188,33 @@ fun NeighborhoodsScreen(
                     .testTag("add_neighborhood_fab")
             )
         }
+    }
+
+    deleteNeighborhoodTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteNeighborhoodTarget = null },
+            title = { Text("تأكيد حذف الحارة") },
+            text = { Text("هل تريد حذف الحارة «${target.name}»؟ يجب حذف أو نقل المربعات التابعة لها أولاً.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteNeighborhood(target.id) { deleteNeighborhoodTarget = null }
+                }) { Text("تأكيد الحذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteNeighborhoodTarget = null }) { Text("إلغاء") } }
+        )
+    }
+    deleteSquareTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteSquareTarget = null },
+            title = { Text("تأكيد حذف المربع") },
+            text = { Text("هل تريد حذف المربع «${target.name}»؟ لا يمكن حذفه إذا كان مرتبطاً بمواطنين.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deleteResidentialSquare(target.id) { deleteSquareTarget = null }
+                }) { Text("تأكيد الحذف", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteSquareTarget = null }) { Text("إلغاء") } }
+        )
     }
 
     if (showNeighDialog) {
@@ -431,8 +476,10 @@ fun UsersScreen(
     val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val actorIsAdmin = currentUser?.let { UserRole.fromDb(it.role) == UserRole.ADMIN } ?: false
+    val actorCanManageUsers = actorIsAdmin || (currentUser?.let { viewModel.repo.parsePermissions(it).canManageUsers } == true)
     var showDialog by remember { mutableStateOf(false) }
     var editingProfile by remember { mutableStateOf<ProfileEntity?>(null) }
+    var deleteProfileTarget by remember { mutableStateOf<ProfileEntity?>(null) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
@@ -477,14 +524,22 @@ fun UsersScreen(
                                     style = MaterialTheme.typography.labelSmall
                                 )
                             }
-                            IconButton(
-                                onClick = {
-                                    editingProfile = prof
-                                    showDialog = true
-                                },
-                                modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_user_${prof.username}")
-                            ) {
-                                Icon(Icons.Filled.Edit, contentDescription = "تعديل المستخدم والصلاحيات")
+                            if (actorCanManageUsers && UserRole.fromDb(prof.role) != UserRole.ADMIN) {
+                                IconButton(
+                                    onClick = {
+                                        editingProfile = prof
+                                        showDialog = true
+                                    },
+                                    modifier = Modifier.minimumInteractiveComponentSize().testTag("edit_user_${prof.username}")
+                                ) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "تعديل المستخدم والصلاحيات")
+                                }
+                                IconButton(
+                                    onClick = { deleteProfileTarget = prof },
+                                    modifier = Modifier.testTag("delete_user_${prof.username}")
+                                ) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "حذف المستخدم", tint = MaterialTheme.colorScheme.error)
+                                }
                             }
                         }
                         if (activeBadges.isNotEmpty()) {
@@ -505,6 +560,7 @@ fun UsersScreen(
             }
         }
 
+        if (actorCanManageUsers) {
         ExtendedFloatingActionButton(
             onClick = {
                 editingProfile = null
@@ -516,6 +572,21 @@ fun UsersScreen(
                 .align(Alignment.BottomEnd)
                 .padding(16.dp)
                 .testTag("add_user_fab")
+        )
+        }
+    }
+
+    deleteProfileTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deleteProfileTarget = null },
+            title = { Text("تأكيد حذف المستخدم") },
+            text = { Text("سيتم تعطيل حساب «${target.fullName}» ومنعه من تسجيل الدخول، مع الاحتفاظ بسجله وسجل عملياته. هل تريد المتابعة؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    viewModel.deactivateUser(target.id) { deleteProfileTarget = null }
+                }) { Text("تعطيل الحساب", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = { TextButton(onClick = { deleteProfileTarget = null }) { Text("إلغاء") } }
         )
     }
 

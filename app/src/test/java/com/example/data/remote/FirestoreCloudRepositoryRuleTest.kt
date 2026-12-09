@@ -307,6 +307,77 @@ class FirestoreCloudRepositoryRuleTest : FirestoreEmulatorTestBase() {
         assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, denied!!.code)
     }
 
+    @Test
+    fun bootstrapAdminCanCreateAndObserveOwnCitizenCardButOtherTenantCannotReadIt() = runBlocking {
+        val adminUid = signInVerifiedUser(FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL)
+        val adminRepo = FirestoreCloudRepository(firestore, auth)
+        val neighborhoodId = randomId("card_neigh")
+        val squareId = randomId("card_square")
+        val personId = randomId("card_person")
+        val cardId = randomId("citizen_card")
+
+        withTimeout(DEFAULT_TIMEOUT_MS) {
+            adminRepo.ensureUserProfile("مدير النظام", FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL)
+            adminRepo.upsertNeighborhood(
+                NeighborhoodEntity(id = neighborhoodId, name = "حارة اختبار البطاقات")
+            )
+            adminRepo.upsertSquare(
+                ResidentialSquareEntity(
+                    id = squareId,
+                    neighborhoodId = neighborhoodId,
+                    name = "مربع اختبار البطاقات"
+                )
+            )
+            adminRepo.upsertCitizen(
+                PersonEntity(
+                    id = personId,
+                    citizenCode = "CARD-" + personId.takeLast(8),
+                    fullName = "مواطن اختبار البطاقة",
+                    nationalId = "CARD-" + personId.takeLast(8),
+                    neighborhoodId = neighborhoodId,
+                    squareId = squareId
+                )
+            )
+            adminRepo.upsertCitizenCard(
+                CitizenCardEntity(
+                    id = cardId,
+                    personId = personId,
+                    issueDate = System.currentTimeMillis(),
+                    expiryDate = System.currentTimeMillis() + 86_400_000L,
+                    createdByName = "مدير النظام",
+                    updatedByName = "مدير النظام"
+                )
+            )
+        }
+
+        val observed = withTimeout(FLOW_TIMEOUT_MS) {
+            adminRepo.observeCitizenCards().first { cards -> cards.any { it.id == cardId } }
+        }
+        val card = observed.first { it.id == cardId }
+        assertEquals(personId, card.personId)
+        assertEquals("ACTIVE", card.status)
+
+        val stored = withTimeout(DEFAULT_TIMEOUT_MS) {
+            firestore.collection(FirestoreCloudRepository.COL_CITIZEN_CARDS)
+                .document(cardId).get().await()
+        }
+        assertEquals(adminUid, stored.getString("ownerUid"))
+        assertEquals(personId, stored.getString("personId"))
+
+        signInTestUser("card-outsider@sijil.test")
+        var denied: FirebaseFirestoreException? = null
+        try {
+            withTimeout(DEFAULT_TIMEOUT_MS) {
+                firestore.collection(FirestoreCloudRepository.COL_CITIZEN_CARDS)
+                    .document(cardId).get().await()
+            }
+        } catch (e: Exception) {
+            denied = e.unwrapFirestoreException()
+        }
+        assertNotNull("A different tenant must not read this citizen card", denied)
+        assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, denied!!.code)
+    }
+
     private companion object {
         const val DEFAULT_TIMEOUT_MS = 10_000L
         const val FLOW_TIMEOUT_MS = 8_000L

@@ -16,6 +16,7 @@ import kotlinx.serialization.json.Json
         RepresentativeHistoryEntity::class,
         PersonEntity::class,
         IdentityDocumentEntity::class,
+        CitizenCardEntity::class,
         AidProgramEntity::class,
         AidBeneficiaryEntity::class,
         AidDistributionEntity::class,
@@ -23,7 +24,7 @@ import kotlinx.serialization.json.Json
         AuditLogEntity::class,
         SyncMetadataEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -33,6 +34,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun representativeHistoryDao(): RepresentativeHistoryDao
     abstract fun personDao(): PersonDao
     abstract fun identityDocumentDao(): IdentityDocumentDao
+    abstract fun citizenCardDao(): CitizenCardDao
     abstract fun aidDao(): AidDao
     abstract fun appSettingsDao(): AppSettingsDao
     abstract fun auditLogDao(): AuditLogDao
@@ -57,6 +59,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS citizen_cards (id TEXT NOT NULL PRIMARY KEY, personId TEXT NOT NULL, issueDate INTEGER NOT NULL, expiryDate INTEGER NOT NULL, status TEXT NOT NULL, replacedByCardId TEXT, createdBy TEXT, createdByName TEXT NOT NULL, updatedBy TEXT, updatedByName TEXT NOT NULL, notes TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, syncStatus TEXT NOT NULL, syncVersion INTEGER NOT NULL, FOREIGN KEY(personId) REFERENCES people(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_citizen_cards_personId ON citizen_cards(personId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_citizen_cards_personId_status ON citizen_cards(personId, status)")
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -64,8 +74,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "sijil_alfahd.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { INSTANCE = it }
             }
@@ -90,7 +99,7 @@ object DatabaseSeeder {
                         id = adminId,
                         username = "abbeb34",
                         fullName = "مدير النظام الرئيسي",
-                        email = "abbeb2031@gmail.com",
+                        email = "abbeb2034@gmail.com",
                         phone = "770000001",
                         role = UserRole.ADMIN.dbValue,
                         passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
@@ -186,16 +195,15 @@ object DatabaseSeeder {
                     db.profileDao().upsert(
                         legacyAdmin.copy(
                             username = "abbeb34",
-                            email = "abbeb2031@gmail.com",
-                            passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
+                            email = "abbeb2034@gmail.com",
                             updatedAt = System.currentTimeMillis()
                         )
                     )
                 }
-            } else if (targetAdmin.email.isBlank() || targetAdmin.email.equals("abbeb2034@gmail.com", ignoreCase = true)) {
+            } else if (!targetAdmin.email.equals("abbeb2034@gmail.com", ignoreCase = true)) {
                 db.profileDao().upsert(
                     targetAdmin.copy(
-                        email = "abbeb2031@gmail.com",
+                        email = "abbeb2034@gmail.com",
                         updatedAt = System.currentTimeMillis()
                     )
                 )

@@ -61,6 +61,89 @@ class RegistryRepository(
 
     fun observePerson(id: String): Flow<PersonEntity?> = db.personDao().observeById(id)
 
+    fun observeCitizenCards(personId: String): Flow<List<CitizenCardEntity>> =
+        db.citizenCardDao().observeForPerson(personId)
+
+    suspend fun issueCitizenCard(actor: ProfileEntity, personId: String, expiryDate: Long? = null, notes: String = ""): CitizenCardEntity =
+        db.withTransaction {
+            val perms = parsePermissions(actor)
+            if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canEditCitizen) throw SecurityException("لا تملك صلاحية إصدار أو إدارة البطاقات")
+            require(db.personDao().findById(personId) != null) { "المواطن غير موجود" }
+            val now = System.currentTimeMillis()
+            val active = db.citizenCardDao().findActiveForPerson(personId)
+            require(active == null || active.expiryDate <= now) { "لدى المواطن بطاقة سارية بالفعل؛ استخدم إصدار بطاقة بديلة" }
+            active?.let {
+                val expired = it.copy(status = "EXPIRED", updatedAt = now, updatedBy = actor.id,
+                    updatedByName = actor.fullName, syncStatus = SyncStatus.PENDING.dbValue,
+                    syncVersion = it.syncVersion + 1)
+                db.citizenCardDao().upsert(expired)
+                markSyncPending("citizen_cards", expired.id)
+                recordAudit(actor, "EXPIRE", "citizen_cards", expired.id, "انتهاء صلاحية البطاقة السابقة عند إصدار بطاقة جديدة")
+            }
+            val card = CitizenCardEntity(
+                id = SecurityUtils.newUuid(), personId = personId, issueDate = now,
+                expiryDate = expiryDate ?: now + 365L * 24 * 60 * 60 * 1000,
+                createdBy = actor.id, createdByName = actor.fullName,
+                updatedBy = actor.id, updatedByName = actor.fullName, notes = notes.trim()
+            )
+            require(card.expiryDate > now) { "تاريخ انتهاء البطاقة يجب أن يكون بعد تاريخ الإصدار" }
+            db.citizenCardDao().upsert(card)
+            markSyncPending("citizen_cards", card.id)
+            recordAudit(actor, "ISSUE", "citizen_cards", card.id, "إصدار بطاقة تعريفية للمواطن " + personId)
+            card
+        }
+
+    suspend fun updateCitizenCardStatus(actor: ProfileEntity, cardId: String, newStatus: String, notes: String = ""): CitizenCardEntity =
+        db.withTransaction {
+            require(newStatus in setOf("ACTIVE", "DISABLED", "CANCELLED")) { "حالة البطاقة غير صالحة" }
+            val perms = parsePermissions(actor)
+            if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canEditCitizen) throw SecurityException("لا تملك صلاحية إدارة البطاقات")
+            val old = db.citizenCardDao().findById(cardId) ?: error("البطاقة غير موجودة")
+            require(old.status != "CANCELLED" || newStatus == "CANCELLED") { "لا يمكن إعادة تفعيل بطاقة ملغاة نهائياً" }
+            require(newStatus != "ACTIVE" || old.expiryDate > System.currentTimeMillis()) { "لا يمكن تفعيل بطاقة منتهية" }
+            if (newStatus == "ACTIVE") {
+                val other = db.citizenCardDao().findActiveForPerson(old.personId)
+                require(other == null || other.id == old.id) { "يوجد للمواطن بطاقة سارية أخرى" }
+            }
+            val updated = old.copy(status = newStatus, notes = notes.trim().ifBlank { old.notes },
+                updatedBy = actor.id, updatedByName = actor.fullName, updatedAt = System.currentTimeMillis(),
+                syncStatus = SyncStatus.PENDING.dbValue, syncVersion = old.syncVersion + 1)
+            db.citizenCardDao().upsert(updated)
+            markSyncPending("citizen_cards", updated.id)
+            recordAudit(actor, "STATUS", "citizen_cards", updated.id, "تغيير حالة البطاقة إلى " + newStatus + " للمواطن " + old.personId)
+            updated
+        }
+
+    suspend fun replaceCitizenCard(actor: ProfileEntity, oldCardId: String, expiryDate: Long? = null, notes: String = ""): CitizenCardEntity =
+        db.withTransaction {
+            val perms = parsePermissions(actor)
+            if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canEditCitizen) throw SecurityException("لا تملك صلاحية إصدار بطاقة بديلة")
+            val old = db.citizenCardDao().findById(oldCardId) ?: error("البطاقة السابقة غير موجودة")
+            require(old.status != "CANCELLED") { "لا يمكن استبدال بطاقة ملغاة نهائياً" }
+            val otherActive = db.citizenCardDao().findActiveForPerson(old.personId)
+            require(otherActive == null || otherActive.id == old.id) { "يوجد للمواطن بطاقة سارية أخرى" }
+            val now = System.currentTimeMillis()
+            val replacement = CitizenCardEntity(
+                id = SecurityUtils.newUuid(), personId = old.personId, issueDate = now,
+                expiryDate = expiryDate ?: now + 365L * 24 * 60 * 60 * 1000,
+                createdBy = actor.id, createdByName = actor.fullName,
+                updatedBy = actor.id, updatedByName = actor.fullName, notes = notes.trim()
+            )
+            require(replacement.expiryDate > now) { "تاريخ الانتهاء يجب أن يكون بعد تاريخ الإصدار" }
+            db.citizenCardDao().upsert(old.copy(status = "CANCELLED", replacedByCardId = replacement.id,
+                updatedBy = actor.id, updatedByName = actor.fullName, updatedAt = now,
+                syncStatus = SyncStatus.PENDING.dbValue, syncVersion = old.syncVersion + 1))
+            db.citizenCardDao().upsert(replacement)
+            markSyncPending("citizen_cards", old.id)
+            markSyncPending("citizen_cards", replacement.id)
+            recordAudit(actor, "REPLACE", "citizen_cards", replacement.id, "إصدار بطاقة بديلة مع حفظ البطاقة السابقة " + old.id)
+            replacement
+        }
+
+    fun effectiveCitizenCardStatus(card: CitizenCardEntity, now: Long = System.currentTimeMillis()): String =
+        if (card.status == "ACTIVE" && card.expiryDate <= now) "EXPIRED" else card.status
+
+
     fun observePersonDocuments(personId: String): Flow<List<IdentityDocumentEntity>> =
         db.identityDocumentDao().observeForPerson(personId)
 
@@ -235,6 +318,40 @@ class RegistryRepository(
             summary = if (existing == null) "إضافة مستخدم جديد: ${profile.fullName}" else "تعديل بيانات المستخدم: ${profile.fullName}"
         )
         profile
+    }
+
+    suspend fun deleteNeighborhood(actor: ProfileEntity, id: String) = withContext(Dispatchers.IO) {
+        requireAdminOrAreaManager(actor)
+        val item = db.neighborhoodDao().findById(id) ?: return@withContext
+        val squares = db.residentialSquareDao().getAllActiveOnce().filter { it.neighborhoodId == id }
+        require(squares.isEmpty()) { "لا يمكن حذف الحارة قبل نقل أو حذف المربعات التابعة لها" }
+        db.neighborhoodDao().softDelete(id)
+        markSyncPending("neighborhoods", id)
+        recordAudit(actor, "DELETE", "neighborhoods", id, "حذف الحارة: ${item.name}")
+    }
+
+    suspend fun deleteResidentialSquare(actor: ProfileEntity, id: String) = withContext(Dispatchers.IO) {
+        requireAdminOrAreaManager(actor)
+        val item = db.residentialSquareDao().findById(id) ?: return@withContext
+        val hasPeople = db.personDao().getAllActiveOnce().any { it.squareId == id }
+        require(!hasPeople) { "لا يمكن حذف المربع لوجود مواطنين مرتبطين به. انقل المواطنين أولاً" }
+        db.residentialSquareDao().softDelete(id)
+        markSyncPending("residential_squares", id)
+        recordAudit(actor, "DELETE", "residential_squares", id, "حذف المربع السكني: ${item.name}")
+    }
+
+    suspend fun deactivateUser(actor: ProfileEntity, id: String) = withContext(Dispatchers.IO) {
+        val perms = parsePermissions(actor)
+        if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canManageUsers) {
+            throw SecurityException("لا تملك صلاحية إدارة المستخدمين")
+        }
+        require(id != actor.id) { "لا يمكنك حذف أو تعطيل حسابك الحالي" }
+        val target = db.profileDao().findById(id) ?: return@withContext
+        require(UserRole.fromDb(target.role) != UserRole.ADMIN) { "لا يمكن حذف حساب مدير النظام" }
+        val updated = target.copy(isActive = false, updatedAt = System.currentTimeMillis(), syncStatus = SyncStatus.PENDING.dbValue, syncVersion = target.syncVersion + 1)
+        db.profileDao().upsert(updated)
+        markSyncPending("profiles", id)
+        recordAudit(actor, "DELETE", "profiles", id, "تعطيل حساب المستخدم: ${target.fullName} (حفظ السجل للمرجعية)")
     }
 
     // Citizens (People) CRUD + Pagination + Duplicate Prevention
@@ -896,6 +1013,57 @@ class RegistryRepository(
         dist
     }
 
+    suspend fun saveAidDeliveryStatus(
+        actor: ProfileEntity,
+        programId: String,
+        personId: String,
+        beneficiaryId: String?,
+        quantity: Double,
+        amount: Double,
+        status: String,
+        notes: String
+    ): AidDistributionEntity = withContext(Dispatchers.IO) {
+        require(status in setOf("استلم", "لم يستلم", "غير مؤهل")) { "حالة التسليم غير صحيحة" }
+        val now = System.currentTimeMillis()
+        val existing = db.aidDao().findDistribution(programId, personId)
+        val saved = if (existing == null) {
+            AidDistributionEntity(
+                id = SecurityUtils.newUuid(),
+                programId = programId,
+                beneficiaryId = beneficiaryId,
+                personId = personId,
+                quantityDelivered = if (status == "استلم") quantity else 0.0,
+                amountDelivered = if (status == "استلم") amount else 0.0,
+                receivedStatus = status,
+                receivedAt = now,
+                responsibleEmployeeId = actor.id,
+                responsibleEmployeeName = actor.fullName,
+                notes = notes.trim()
+            ).also { db.aidDao().insertDistributionStrict(it) }
+        } else {
+            existing.copy(
+                beneficiaryId = beneficiaryId ?: existing.beneficiaryId,
+                quantityDelivered = if (status == "استلم") quantity else 0.0,
+                amountDelivered = if (status == "استلم") amount else 0.0,
+                receivedStatus = status,
+                receivedAt = now,
+                responsibleEmployeeId = actor.id,
+                responsibleEmployeeName = actor.fullName,
+                notes = notes.trim(),
+                updatedAt = now,
+                syncStatus = SyncStatus.PENDING.dbValue
+            ).also { db.aidDao().updateDistribution(it) }
+        }
+        if (status == "استلم") {
+            db.personDao().updateLastAidDate(personId, SecurityUtils.todayDate())
+            markSyncPending("people", personId)
+        }
+        markSyncPending("aid_distributions", saved.id)
+        recordAudit(actor, if (existing == null) "INSERT" else "UPDATE", "aid_distributions", saved.id,
+            "تسجيل حالة التسليم ($status) للمواطن $personId")
+        saved
+    }
+
     // Settings
     suspend fun saveSettings(actor: ProfileEntity, settings: AppSettingsEntity) =
         withContext(Dispatchers.IO) {
@@ -1094,6 +1262,20 @@ class RegistryRepository(
                     put("created_by_name", p.createdByName)
                     put("is_deleted", p.isDeleted)
                     put("sync_version", p.syncVersion)
+                }
+            }
+            "citizen_cards" -> db.citizenCardDao().findById(recordId)?.let { card ->
+                JSONObject().apply {
+                    put("id", card.id)
+                    put("person_id", card.personId)
+                    put("issue_date", card.issueDate)
+                    put("expiry_date", card.expiryDate)
+                    put("status", card.status)
+                    put("replaced_by_card_id", card.replacedByCardId)
+                    put("created_by_name", card.createdByName)
+                    put("updated_by_name", card.updatedByName)
+                    put("notes", card.notes)
+                    put("sync_version", card.syncVersion)
                 }
             }
             "identity_documents" -> {

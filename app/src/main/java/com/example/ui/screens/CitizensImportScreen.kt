@@ -23,6 +23,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.UserRole
 import com.example.export.CitizenImportField
 import com.example.export.ExcelCitizensImporter
+import com.example.export.ExcelCitizenTemplateGenerator
 import com.example.export.ExcelImportResult
 import com.example.export.ImportedWorkbook
 import com.example.ui.components.DropdownSelectorField
@@ -77,6 +78,25 @@ fun CitizensImportScreen(
         val headerRow = rows.getOrElse(safeIdx) { emptyList() }
         customColumnNames = headerRow.mapIndexed { idx, txt -> idx to txt }.toMap()
         colToFieldMapping = ExcelCitizensImporter.suggestColumnToFieldMapping(headerRow)
+    }
+
+    val saveTemplateLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) {
+                        val bytes = ExcelCitizenTemplateGenerator.generate()
+                        context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
+                            ?: throw IllegalStateException("تعذر حفظ نموذج الإكسل في الموقع المحدد")
+                    }
+                    currentUser?.let { viewModel.repo.recordExportAudit(it, "XLSX", "نموذج استيراد بيانات المواطنين") }
+                } catch (e: Exception) {
+                    parseError = e.message ?: "تعذر إنشاء نموذج الإكسل"
+                }
+            }
+        }
     }
 
     val openExcelLauncher = rememberLauncherForActivityResult(
@@ -143,6 +163,21 @@ fun CitizensImportScreen(
                     }
                     Text(
                         text = "يدعم ملفات Excel (.xlsx) وملفات CSV باللغة العربية. تتيح هذه الواجهة للمدير تحديد صف رؤوس الجدول ومطابقة كل عمود مع حقول قاعدة البيانات ثم رفع البيانات.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            saveTemplateLauncher.launch("نموذج_استيراد_المواطنين.xlsx")
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("download_citizen_excel_template")
+                    ) {
+                        Icon(Icons.Filled.Download, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("إصدار نموذج Excel فارغ برؤوس الجدول")
+                    }
+                    Text(
+                        "عبّئ صفوف البيانات أسفل العناوين دون تغيير أسماء الأعمدة، ثم اختر الملف من زر الرفع لاستيراد المواطنين.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
