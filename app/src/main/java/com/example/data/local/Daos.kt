@@ -214,6 +214,9 @@ interface CitizenCardDao {
     @Query("SELECT * FROM citizen_cards WHERE personId = :personId ORDER BY issueDate DESC")
     suspend fun getForPersonOnce(personId: String): List<CitizenCardEntity>
 
+    @Query("SELECT * FROM citizen_cards")
+    suspend fun getAllRaw(): List<CitizenCardEntity>
+
     @Query("SELECT * FROM citizen_cards WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): CitizenCardEntity?
 
