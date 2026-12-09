@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { getApp, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
@@ -65,12 +65,17 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
     canBackupRestore: false
   };
 
+  const requestedUid = request.data?.requestedUid;
+  if (requestedUid !== undefined && (typeof requestedUid !== "string" || !/^[a-zA-Z0-9_-]{20,128}$/.test(requestedUid))) {
+    throw new HttpsError("invalid-argument", "معرّف الموظف غير صالح");
+  }
+
   const key = usernameKey(username);
   const usernameRef = db.collection("employee_usernames").doc(key);
   const usernameSnap = await usernameRef.get();
   if (usernameSnap.exists) throw new HttpsError("already-exists", "اسم المستخدم مسجل مسبقًا");
 
-  const uid = createHash("sha256").update(managerUid + ":" + key + ":" + Date.now()).digest("hex").slice(0, 32);
+  const uid = (requestedUid as string | undefined) ?? randomUUID().replace(/-/g, "");
   const profileRef = db.collection("profiles").doc(uid);
   const credentialRef = db.collection("employee_credentials").doc(uid);
 
@@ -108,7 +113,7 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
     throw new HttpsError("internal", "تعذر إنشاء حساب الموظف؛ لم يتم حفظ الحساب");
   }
 
-  return { uid, username, fullName };
+  return { uid, username, fullName, permissions: allowed };
 });
 
 export const setEmployeeAccountActive = onCall({ region: REGION }, async (request) => {
@@ -188,7 +193,18 @@ export const loginEmployee = onCall({ region: REGION }, async (request) => {
       fullName: profile.get("fullName"),
       phone: profile.get("phone") ?? "",
       role: "employee",
-      ownerUid
+      ownerUid,
+      permissions: {
+        canAddCitizen: profile.get("canAddCitizen") === true,
+        canEditCitizen: profile.get("canEditCitizen") === true,
+        canDeleteCitizen: profile.get("canDeleteCitizen") === true,
+        canViewReports: profile.get("canViewReports") === true,
+        canExport: profile.get("canExport") === true,
+        canManageAid: profile.get("canManageAid") === true,
+        canManageAreas: profile.get("canManageAreas") === true,
+        canManageUsers: false,
+        canBackupRestore: false
+      }
     }
   };
 });
