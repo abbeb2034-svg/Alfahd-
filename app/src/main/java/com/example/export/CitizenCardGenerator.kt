@@ -296,7 +296,7 @@ object CitizenCardGenerator {
         }
         val uri = resolver.insert(collection, values) ?: error("تعذر إنشاء ملف البطاقة في الهاتف")
         try {
-            val bitmap = renderCardBitmap(context, person, neighborhoodName, squareName, settings)
+            val bitmap = renderCardBitmap(context, person, neighborhoodName, squareName, settings, card)
             try {
                 resolver.openOutputStream(uri, "w")?.use { output ->
                     check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) { "تعذر حفظ صورة البطاقة" }
