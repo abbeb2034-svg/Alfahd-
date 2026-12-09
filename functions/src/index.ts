@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { initializeApp } from "firebase-admin/app";
+import { getApp, initializeApp } from "firebase-admin/app";
 import { getAuth } from "firebase-admin/auth";
 import { FieldValue, getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
@@ -7,7 +7,7 @@ import { hashEmployeePassword, verifyEmployeePassword } from "./password";
 
 initializeApp();
 
-const db = getFirestore(undefined, "ai-studio-android-ff25069b-5d0f-41ae-a58c-08df076e0397");
+const db = getFirestore(getApp(), "ai-studio-android-ff25069b-5d0f-41ae-a58c-08df076e0397");
 const auth = getAuth();
 const REGION = "us-central1";
 const BOOTSTRAP_ADMIN_EMAIL = "abbeb2034@gmail.com";
