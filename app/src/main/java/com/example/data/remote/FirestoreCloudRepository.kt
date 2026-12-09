@@ -44,6 +44,7 @@ class FirestoreCloudRepository(
         const val COL_REPRESENTATIVES = "representatives"
         const val COL_PEOPLE = "people"
         const val COL_IDENTITY_DOCUMENTS = "identity_documents"
+        const val COL_CITIZEN_CARDS = "citizen_cards"
         const val COL_AID_PROGRAMS = "aid_programs"
         const val COL_AID_BENEFICIARIES = "aid_beneficiaries"
         const val COL_AID_DISTRIBUTIONS = "aid_distributions"
@@ -532,6 +533,32 @@ class FirestoreCloudRepository(
         }
     }
 
+    suspend fun upsertCitizenCard(entity: CitizenCardEntity) {
+        val uid = requireUserId()
+        val docRef = db.collection(COL_CITIZEN_CARDS).document(entity.id)
+        val payload = mapOf<String, Any>(
+            "ownerUid" to uid,
+            "personId" to entity.personId,
+            "issueDate" to entity.issueDate,
+            "expiryDate" to entity.expiryDate,
+            "status" to entity.status,
+            "createdByName" to entity.createdByName.take(150),
+            "updatedByName" to entity.updatedByName.take(150),
+            "notes" to entity.notes.take(500),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ) + (entity.replacedByCardId?.let { mapOf("replacedByCardId" to it) } ?: emptyMap())
+        try {
+            val exists = docExistsInScope(COL_CITIZEN_CARDS, entity.id, uid)
+            if (exists) docRef.update(payload).await()
+            else docRef.set(payload + ("createdAt" to FieldValue.serverTimestamp())).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, docRef.path)
+            throw e
+        }
+    }
+
     suspend fun upsertAidProgram(entity: AidProgramEntity) {
         val uid = requireUserId()
         val docRef = db.collection(COL_AID_PROGRAMS).document(entity.id)
@@ -860,6 +887,21 @@ class FirestoreCloudRepository(
                     val existsCloud = docExistsInScope(COL_IDENTITY_DOCUMENTS, doc.id, user.uid)
                     if ((!existsCloud && canAddCitizen) || (existsCloud && isAdmin)) {
                         upsertIdentityDocument(doc)
+                        synced++
+                    }
+                } catch (_: Exception) {
+                    failed++
+                }
+            }
+        }
+
+        // 6b. issued citizen cards
+        if (canAddCitizen || canEditCitizen) {
+            for (card in localDb.citizenCardDao().getAllRaw()) {
+                try {
+                    val existsCloud = docExistsInScope(COL_CITIZEN_CARDS, card.id, user.uid)
+                    if ((!existsCloud && canAddCitizen) || (existsCloud && canEditCitizen) || isAdmin) {
+                        upsertCitizenCard(card)
                         synced++
                     }
                 } catch (_: Exception) {
