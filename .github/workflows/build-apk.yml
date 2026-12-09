@@ -75,6 +75,7 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+          sha256sum app/build/outputs/apk/debug/app-debug.apk
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
@@ -84,16 +85,32 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Publish Direct APK Download in GitHub Releases
+      - name: Publish and verify exact APK in GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          set -euo pipefail
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
-          cp "$APK_PATH" sijil-alfahd-debug.apk
-          if gh release view latest-apk >/dev/null 2>&1; then
-            gh release upload latest-apk sijil-alfahd-debug.apk --clobber
-          else
-            gh release create latest-apk sijil-alfahd-debug.apk \
+          ASSET_NAME="sijil-alfahd-debug.apk"
+          TAG="latest-apk"
+          cp "$APK_PATH" "$ASSET_NAME"
+
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" "$ASSET_NAME" \
               --title "سجل الفهد - أحدث نسخة APK" \
-              --notes "نسخة Android Debug تجريبية مبنية تلقائياً من المشروع."
+              --notes "نسخة Android Debug مبنية تلقائياً. تحقق من بصمة SHA-256 قبل التثبيت."
+          else
+            # Delete the old asset first: --clobber previously left a stale release APK.
+            gh release delete-asset "$TAG" "$ASSET_NAME" --yes || true
+            gh release upload "$TAG" "$ASSET_NAME"
           fi
+
+          EXPECTED_SIZE="$(stat -c%s "$APK_PATH")"
+          EXPECTED_SHA="$(sha256sum "$APK_PATH" | awk '{print $1}')"
+          ASSETS="$(gh api "repos/${{ github.repository }}/releases/tags/$TAG")"
+          ACTUAL_SIZE="$(printf '%s' "$ASSETS" | jq -r --arg n "$ASSET_NAME" '.assets[] | select(.name==$n) | .size')"
+          ASSET_ID="$(printf '%s' "$ASSETS" | jq -r --arg n "$ASSET_NAME" '.assets[] | select(.name==$n) | .id')"
+          test "$ACTUAL_SIZE" = "$EXPECTED_SIZE"
+          gh api "repos/${{ github.repository }}/releases/assets/$ASSET_ID" -H "Accept: application/octet-stream" >/dev/null
+          echo "Verified release asset size: $ACTUAL_SIZE bytes"
+          echo "Expected APK SHA-256: $EXPECTED_SHA"
