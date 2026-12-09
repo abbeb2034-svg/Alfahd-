@@ -20,6 +20,16 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Custom employee tokens are minted only by the trusted backend.
+    // Legacy Google sign-ins without a claim stay isolated to their own UID.
+    function tenantId() {
+      return isSignedIn() &&
+             ('tenantId' in request.auth.token) &&
+             request.auth.token.tenantId is string
+             ? request.auth.token.tenantId
+             : request.auth.uid;
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -300,9 +310,9 @@ service cloud.firestore {
     match /profiles/{profileId} {
       allow get: if isValidId(profileId) && (
         isAdmin() ||
-        (isSignedIn() && (profileId == request.auth.uid || existing().ownerUid == request.auth.uid))
+        (isSignedIn() && (profileId == request.auth.uid || existing().ownerUid == tenantId()))
       );
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(profileId) &&
@@ -345,13 +355,13 @@ service cloud.firestore {
 
     // --- 2. neighborhoods ---
     match /neighborhoods/{neighborhoodId} {
-      allow get: if isValidId(neighborhoodId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(neighborhoodId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(neighborhoodId) &&
                        isValidNeighborhood(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'name', 'isDeleted', 'syncVersion', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'name', 'governorate', 'district', 'aqilProfileId',
@@ -376,13 +386,13 @@ service cloud.firestore {
 
     // --- 3. residential_squares ---
     match /residential_squares/{squareId} {
-      allow get: if isValidId(squareId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(squareId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(squareId) &&
                        isValidResidentialSquare(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'neighborhoodId', 'name', 'isDeleted', 'syncVersion', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'neighborhoodId', 'name', 'squareCode',
@@ -409,13 +419,13 @@ service cloud.firestore {
 
     // --- 4. representatives ---
     match /representatives/{repHistoryId} {
-      allow get: if isValidId(repHistoryId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(repHistoryId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(repHistoryId) &&
                        isValidRepresentative(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'profileId', 'roleType', 'neighborhoodId', 'fullName', 'isCurrent', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'profileId', 'roleType', 'neighborhoodId', 'squareId',
@@ -439,13 +449,13 @@ service cloud.firestore {
 
     // --- 5. people ---
     match /people/{personId} {
-      allow get: if isValidId(personId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(personId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(personId) &&
                        isValidPerson(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll([
                          'ownerUid', 'citizenCode', 'fullName', 'neighborhoodId',
                          'squareId', 'familySize', 'isDeleted', 'syncVersion',
@@ -467,7 +477,7 @@ service cloud.firestore {
                        isValidPerson(incoming()) &&
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().createdAt == existing().createdAt &&
-                       (isAdmin() || (canEditCitizens() && existing().ownerUid == request.auth.uid)) &&
+                       (isAdmin() || (canEditCitizens() && existing().ownerUid == tenantId())) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'citizenCode', 'fullName', 'idType', 'nationalId', 'idIssueDate',
                          'phone', 'governorate', 'district', 'neighborhoodId', 'squareId',
@@ -477,18 +487,18 @@ service cloud.firestore {
                        ]);
 
       allow delete: if isValidId(personId) &&
-                       (isAdmin() || (canDeleteCitizens() && existing().ownerUid == request.auth.uid));
+                       (isAdmin() || (canDeleteCitizens() && existing().ownerUid == tenantId()));
     }
 
     // --- 6. identity_documents ---
     match /identity_documents/{documentId} {
-      allow get: if isValidId(documentId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(documentId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(documentId) &&
                        isValidIdentityDocument(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'personId', 'documentType', 'side', 'isDeleted', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'personId', 'documentType', 'side', 'remoteStoragePath',
@@ -516,14 +526,14 @@ service cloud.firestore {
     // --- 6b. citizen_cards ---
     match /citizen_cards/{cardId} {
       allow get: if isValidId(cardId) &&
-                    (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+                    (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
       allow list: if isBootstrapAdmin() ||
-                     (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+                     (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(cardId) &&
                        isValidCitizenCard(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll([
                          'ownerUid', 'personId', 'issueDate', 'expiryDate', 'status',
                          'createdByName', 'updatedByName', 'notes', 'createdAt', 'updatedAt', 'syncVersion'
@@ -535,7 +545,7 @@ service cloud.firestore {
                        ]) &&
                        (canAddCitizens() || canEditCitizens()) &&
                        exists(/databases/$(database)/documents/people/$(incoming().personId)) &&
-                       get(/databases/$(database)/documents/people/$(incoming().personId)).data.ownerUid == request.auth.uid;
+                       get(/databases/$(database)/documents/people/$(incoming().personId)).data.ownerUid == tenantId();
 
       allow update: if isSignedIn() &&
                        isValidId(cardId) &&
@@ -544,7 +554,7 @@ service cloud.firestore {
                        incoming().personId == existing().personId &&
                        incoming().issueDate == existing().issueDate &&
                        incoming().createdAt == existing().createdAt &&
-                       (isAdmin() || (canEditCitizens() && existing().ownerUid == request.auth.uid)) &&
+                       (isAdmin() || (canEditCitizens() && existing().ownerUid == tenantId())) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'expiryDate', 'status', 'replacedByCardId',
                          'updatedByName', 'notes', 'updatedAt', 'syncVersion'
@@ -552,18 +562,18 @@ service cloud.firestore {
 
       allow delete: if isAdmin() &&
                        isValidId(cardId) &&
-                       existing().ownerUid == request.auth.uid;
+                       existing().ownerUid == tenantId();
     }
 
     // --- 7. aid_programs ---
     match /aid_programs/{programId} {
-      allow get: if isValidId(programId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(programId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(programId) &&
                        isValidAidProgram(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'name', 'aidType', 'distributionDate', 'isDeleted', 'syncVersion', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'name', 'aidType', 'donorName', 'distributionDate',
@@ -578,7 +588,7 @@ service cloud.firestore {
                        incoming().ownerUid == existing().ownerUid &&
                        incoming().createdAt == existing().createdAt &&
                        canManageAid() &&
-                       (isAdmin() || existing().ownerUid == request.auth.uid) &&
+                       (isAdmin() || existing().ownerUid == tenantId()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'name', 'aidType', 'donorName', 'distributionDate', 'unitLabel',
                          'defaultQuantity', 'defaultAmount', 'status', 'notes',
@@ -590,13 +600,13 @@ service cloud.firestore {
 
     // --- 8. aid_beneficiaries ---
     match /aid_beneficiaries/{beneficiaryId} {
-      allow get: if isValidId(beneficiaryId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(beneficiaryId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(beneficiaryId) &&
                        isValidAidBeneficiary(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'programId', 'personId', 'isApproved', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'programId', 'personId', 'allocatedQuantity',
@@ -614,7 +624,7 @@ service cloud.firestore {
                        incoming().personId == existing().personId &&
                        incoming().createdAt == existing().createdAt &&
                        canManageAid() &&
-                       (isAdmin() || existing().ownerUid == request.auth.uid) &&
+                       (isAdmin() || existing().ownerUid == tenantId()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'allocatedQuantity', 'allocatedAmount', 'isApproved', 'notes', 'updatedAt'
                        ]);
@@ -624,13 +634,13 @@ service cloud.firestore {
 
     // --- 9. aid_distributions ---
     match /aid_distributions/{distributionId} {
-      allow get: if isValidId(distributionId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(distributionId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(distributionId) &&
                        isValidAidDistribution(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'programId', 'personId', 'receivedStatus', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'programId', 'beneficiaryId', 'personId',
@@ -651,7 +661,7 @@ service cloud.firestore {
                        incoming().createdAt == existing().createdAt && (
                          isAdmin() ||
                          (canManageAid() &&
-                          existing().ownerUid == request.auth.uid &&
+                          existing().ownerUid == tenantId() &&
                           existing().receivedStatus != 'تم الاستلام')
                        ) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
@@ -667,14 +677,14 @@ service cloud.firestore {
       allow get: if isValidId(settingId) && (
         isAdmin() ||
         isActiveUser() ||
-        (isSignedIn() && existing().ownerUid == request.auth.uid)
+        (isSignedIn() && existing().ownerUid == tenantId())
       );
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(settingId) &&
                        isValidAppSettings(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'organizationTitle', 'headerFontFamily', 'headerFontSizeSp', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'organizationTitle', 'headerSubtitle',
@@ -703,13 +713,13 @@ service cloud.firestore {
 
     // --- 11. audit_logs (immutable append-only) ---
     match /audit_logs/{logId} {
-      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(logId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(logId) &&
                        isValidAuditLog(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'actorUsername', 'actionType', 'tableName', 'summaryAr', 'createdAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'actorUsername', 'actionType', 'tableName',
@@ -721,13 +731,13 @@ service cloud.firestore {
 
     // --- 12. sync_metadata ---
     match /sync_metadata/{syncId} {
-      allow get: if isValidId(syncId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
-      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == request.auth.uid);
+      allow get: if isValidId(syncId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
+      allow list: if isBootstrapAdmin() || (isSignedIn() && resource.data.ownerUid == tenantId());
 
       allow create: if isSignedIn() &&
                        isValidId(syncId) &&
                        isValidSyncMetadata(incoming()) &&
-                       incoming().ownerUid == request.auth.uid &&
+                       incoming().ownerUid == tenantId() &&
                        incoming().keys().hasAll(['ownerUid', 'deviceId', 'entityTable', 'recordId', 'syncStatus', 'retryCount', 'createdAt', 'updatedAt']) &&
                        incoming().keys().hasOnly([
                          'ownerUid', 'deviceId', 'entityTable', 'recordId',
@@ -741,7 +751,7 @@ service cloud.firestore {
                        incoming().entityTable == existing().entityTable &&
                        incoming().recordId == existing().recordId &&
                        incoming().createdAt == existing().createdAt &&
-                       (isAdmin() || existing().ownerUid == request.auth.uid) &&
+                       (isAdmin() || existing().ownerUid == tenantId()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly([
                          'deviceId', 'syncStatus', 'retryCount', 'lastError', 'updatedAt'
                        ]);
