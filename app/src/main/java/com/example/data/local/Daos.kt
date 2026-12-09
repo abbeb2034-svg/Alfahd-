@@ -208,10 +208,10 @@ interface IdentityDocumentDao {
 
 @Dao
 interface CitizenCardDao {
-    @Query("SELECT * FROM citizen_cards WHERE personId = :personId ORDER BY issueDate DESC")
+    @Query("SELECT * FROM citizen_cards WHERE personId = :personId ORDER BY issueDate DESC, createdAt DESC")
     fun observeForPerson(personId: String): Flow<List<CitizenCardEntity>>
 
-    @Query("SELECT * FROM citizen_cards WHERE personId = :personId ORDER BY issueDate DESC")
+    @Query("SELECT * FROM citizen_cards WHERE personId = :personId ORDER BY issueDate DESC, createdAt DESC")
     suspend fun getForPersonOnce(personId: String): List<CitizenCardEntity>
 
     @Query("SELECT * FROM citizen_cards")
