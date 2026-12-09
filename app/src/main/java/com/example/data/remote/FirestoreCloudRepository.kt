@@ -803,68 +803,6 @@ class FirestoreCloudRepository(
     }
 
     /**
-     * Pulls this signed-in owner's citizens into Room before dependent card records.
-     * Never replaces local pending changes or records belonging to another owner.
-     */
-    private suspend fun pullCitizens(localDb: AppDatabase, uid: String): Int {
-        val snapshot = scopedQuery(COL_PEOPLE, uid).get().await()
-        var imported = 0
-        localDb.withTransaction {
-            val updates = mutableListOf<PersonEntity>()
-            for (document in snapshot.documents) {
-                val cloud = document.toObject(
-                    CloudCitizen::class.java,
-                    DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
-                ) ?: continue
-                if (cloud.ownerUid != uid || cloud.id.isBlank()) continue
-
-                val local = localDb.personDao().findById(cloud.id)
-                if (local != null && local.syncStatus != SyncStatus.SYNCED.dbValue) continue
-
-                val cloudUpdatedAt = cloud.updatedAt?.toDate()?.time ?: 0L
-                if (local != null && cloudUpdatedAt > 0L && local.updatedAt > cloudUpdatedAt) continue
-
-                updates += PersonEntity(
-                    id = cloud.id,
-                    citizenCode = cloud.citizenCode.ifBlank { local?.citizenCode ?: cloud.id.take(16) },
-                    fullName = cloud.fullName.ifBlank { local?.fullName ?: "مواطن" },
-                    idType = cloud.idType ?: local?.idType ?: "بطاقة شخصية",
-                    nationalId = cloud.nationalId ?: local?.nationalId.orEmpty(),
-                    idIssueDate = cloud.idIssueDate ?: local?.idIssueDate.orEmpty(),
-                    phone = cloud.phone ?: local?.phone.orEmpty(),
-                    governorate = cloud.governorate ?: local?.governorate.orEmpty(),
-                    district = cloud.district ?: local?.district.orEmpty(),
-                    neighborhoodId = cloud.neighborhoodId,
-                    squareId = cloud.squareId,
-                    occupation = cloud.occupation ?: local?.occupation.orEmpty(),
-                    familySize = cloud.familySize.coerceIn(1L, 1000L).toInt(),
-                    housingType = cloud.housingType ?: local?.housingType ?: "مستأجر",
-                    housingStatus = cloud.housingStatus ?: local?.housingStatus ?: "مستقر",
-                    displacementDate = cloud.displacementDate ?: local?.displacementDate.orEmpty(),
-                    healthStatus = cloud.healthStatus ?: local?.healthStatus ?: "سليم",
-                    healthDetails = cloud.healthDetails ?: local?.healthDetails.orEmpty(),
-                    lastAidDate = cloud.lastAidDate ?: local?.lastAidDate.orEmpty(),
-                    notes = cloud.notes ?: local?.notes.orEmpty(),
-                    photoLocalPath = local?.photoLocalPath,
-                    createdBy = local?.createdBy,
-                    createdByName = cloud.createdByName ?: local?.createdByName.orEmpty(),
-                    updatedBy = local?.updatedBy,
-                    isDeleted = cloud.isDeleted,
-                    createdAt = cloud.createdAt?.toDate()?.time ?: local?.createdAt ?: cloudUpdatedAt,
-                    updatedAt = cloudUpdatedAt.takeIf { it > 0L } ?: local?.updatedAt ?: System.currentTimeMillis(),
-                    syncStatus = SyncStatus.SYNCED.dbValue,
-                    syncVersion = cloud.syncVersion.coerceAtLeast(1L)
-                )
-            }
-            if (updates.isNotEmpty()) {
-                localDb.personDao().upsertAll(updates)
-                imported = updates.size
-            }
-        }
-        return imported
-    }
-
-    /**
      * Pulls this signed-in owner's citizen cards into Room.
      * Local unsynced records are never overwritten; parent citizens must already exist locally.
      */
@@ -994,13 +932,6 @@ class FirestoreCloudRepository(
                 } catch (_: Exception) {
                     failed++
                 }
-            }
-
-            // Pull remote citizens before cards so a fresh device can resolve QR codes offline.
-            try {
-                synced += pullCitizens(localDb, user.uid)
-            } catch (_: Exception) {
-                failed++
             }
 
             // 6. identity_documents (depends on people; updates reserved for Admin)
