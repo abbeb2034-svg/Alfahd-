@@ -255,7 +255,7 @@ object CitizenCardGenerator {
     }
 
     fun exportCardPdf(context: Context, person: PersonEntity, neighborhoodName: String,
-        squareName: String, settings: AppSettingsEntity?): File {
+        squareName: String, settings: AppSettingsEntity?, card: CitizenCardEntity? = null): File {
         val bmp = renderCardBitmap(context, person, neighborhoodName, squareName, settings, card)
         val pdf = PdfDocument()
         val pageInfo = PdfDocument.PageInfo.Builder(842, 595, 1).create()
