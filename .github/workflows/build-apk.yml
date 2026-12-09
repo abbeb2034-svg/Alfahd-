@@ -57,6 +57,17 @@ jobs:
           test -s debug.keystore
           keytool -list -keystore debug.keystore -storepass android -alias androiddebugkey
 
+      - name: Set up Node.js for Firebase Emulator tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install Firebase CLI
+        run: npm install --global firebase-tools
+
+      - name: Run Firestore security and sync tests on emulators
+        run: firebase emulators:exec --project demo-no-project --only auth,firestore "gradle testDebugUnitTest --no-daemon"
+
       - name: Build Debug APK
         run: gradle assembleDebug --no-daemon
 
