@@ -244,6 +244,7 @@ data class CloudCitizenCard(
     val createdByName: String = "",
     val updatedByName: String = "",
     val notes: String = "",
+    val syncVersion: Long = 1L,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
