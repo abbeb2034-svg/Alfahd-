@@ -319,7 +319,7 @@ class SijilAlFahdComprehensiveTest {
         val byEmail = repo.authenticate("abbeb2034@gmail.com", "Aa0012365400")
         assertEquals(cloudAdmin.id, byEmail.id)
 
-        // Admin creates a user with custom granular permissions
+        // Admin creates a local representative with custom granular permissions; cloud employee provisioning is tested separately
         val customPerms = UserPermissions(
             canAddCitizen = true,
             canEditCitizen = true,
@@ -337,7 +337,7 @@ class SijilAlFahdComprehensiveTest {
             username = "supervisor_user",
             fullName = "مشرف ميداني",
             phone = "775001122",
-            role = UserRole.EMPLOYEE,
+            role = UserRole.REPRESENTATIVE,
             plainPassword = "Sup@1234",
             permissions = customPerms,
             isActive = true,
@@ -349,14 +349,14 @@ class SijilAlFahdComprehensiveTest {
         assertFalse(parsed.canDeleteCitizen)
         assertFalse(parsed.canBackupRestore)
 
-        // Delegated user with canManageUsers CAN create regular employees
+        // Delegated user with canManageUsers CAN create subordinate users
         val subEmployee = repo.saveUser(
             actor = delegatedUser,
             existingId = null,
             username = "sub_emp",
             fullName = "موظف فرعي",
             phone = "775009988",
-            role = UserRole.EMPLOYEE,
+            role = UserRole.REPRESENTATIVE,
             plainPassword = "Sub@1234",
             permissions = UserPermissions.forRole(UserRole.EMPLOYEE),
             isActive = true
