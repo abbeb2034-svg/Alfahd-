@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import com.example.data.local.*
 import com.example.data.remote.FirestoreCloudRepository
 import com.example.data.remote.EmployeeAccountGateway
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.functions.FirebaseFunctionsException
@@ -170,6 +171,7 @@ class RegistryRepository(
             val cleanUser = usernameOrEmail.trim()
             // Online employee login is authoritative. Invalid credentials or disabled accounts
             // never fall back to a stale local password cache.
+            if (FirebaseApp.getApps(context).isNotEmpty()) {
             try {
                 val session = EmployeeAccountGateway().login(cleanUser, password)
                 val permissions = UserPermissions(
@@ -209,6 +211,7 @@ class RegistryRepository(
                     error.code != FirebaseFunctionsException.Code.DEADLINE_EXCEEDED) throw error
             } catch (_: FirebaseNetworkException) {
                 // Genuine network outage: allow an already-cached employee to work offline.
+            }
             }
 
             val profile = db.profileDao().findByUsername(cleanUser)
