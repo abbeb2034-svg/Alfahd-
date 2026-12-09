@@ -578,6 +578,7 @@ fun AidDeliveryScreen(
             try {
                 val found = withContext(Dispatchers.IO) { viewModel.localDb.personDao().findById(token) }
                 if (found == null || found.isDeleted) {
+                    scannedCardStatus = "تعذر التحقق: لم يتم العثور على المواطن"
                     scanMessage = "لم يتم العثور على المواطن بهذا الرمز في قاعدة بيانات الجهاز"
                 } else {
                     val latestCard = withContext(Dispatchers.IO) {
