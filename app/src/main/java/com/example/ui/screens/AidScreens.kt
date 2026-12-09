@@ -545,6 +545,7 @@ fun AidDeliveryScreen(
     val peopleById = remember(people) { people.associateBy { it.id } }
     var scanValue by remember { mutableStateOf("") }
     var person by remember { mutableStateOf<PersonEntity?>(null) }
+    var scannedCardStatus by remember { mutableStateOf("لم يتم التحقق من حالة البطاقة بعد") }
 
     LaunchedEffect(person?.id) {
         if (person != null) listState.animateScrollToItem(2)
@@ -571,6 +572,7 @@ fun AidDeliveryScreen(
         scope.launch {
             scanning = true
             person = null
+            scannedCardStatus = "جارٍ التحقق من حالة البطاقة..."
             savedMessage = null
             scanMessage = "جارٍ البحث عن المواطن..."
             try {
@@ -578,6 +580,18 @@ fun AidDeliveryScreen(
                 if (found == null || found.isDeleted) {
                     scanMessage = "لم يتم العثور على المواطن بهذا الرمز في قاعدة بيانات الجهاز"
                 } else {
+                    val latestCard = withContext(Dispatchers.IO) {
+                        viewModel.localDb.citizenCardDao().getForPersonOnce(found.id).firstOrNull()
+                    }
+                    scannedCardStatus = when {
+                        latestCard == null -> "لا يوجد سجل بطاقة تعريفية لهذا المواطن"
+                        latestCard.status == "ACTIVE" && latestCard.expiryDate <= System.currentTimeMillis() -> "حالة البطاقة: منتهية الصلاحية"
+                        latestCard.status == "ACTIVE" -> "حالة البطاقة: سارية"
+                        latestCard.status == "DISABLED" -> "حالة البطاقة: معطلة"
+                        latestCard.status == "CANCELLED" -> "حالة البطاقة: ملغاة نهائياً"
+                        latestCard.status == "EXPIRED" -> "حالة البطاقة: منتهية الصلاحية"
+                        else -> "حالة البطاقة: غير معروفة"
+                    }
                     person = found
                     val old = existingByPerson[found.id]
                     val isBeneficiary = beneficiaryByPerson.containsKey(found.id)
@@ -720,6 +734,7 @@ fun AidDeliveryScreen(
                         Text("بيانات المواطن", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                         Text(citizen.fullName, style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.primary)
                         Text("رقم البطاقة: ${citizen.citizenCode}")
+                        Text(scannedCardStatus, color = if (scannedCardStatus == "حالة البطاقة: سارية") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error, fontWeight = FontWeight.SemiBold)
                         Text("رقم الهوية: ${citizen.nationalId.ifBlank { "غير مسجل" }}")
                         if (beneficiary == null) {
                             Text(
