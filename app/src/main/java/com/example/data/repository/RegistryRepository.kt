@@ -65,7 +65,7 @@ class RegistryRepository(
         db.citizenCardDao().observeForPerson(personId)
 
     suspend fun issueCitizenCard(actor: ProfileEntity, personId: String, expiryDate: Long? = null, notes: String = ""): CitizenCardEntity =
-        withContext(Dispatchers.IO) {
+        db.withTransaction {
             val perms = parsePermissions(actor)
             if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canEditCitizen) throw SecurityException("لا تملك صلاحية إصدار أو إدارة البطاقات")
             require(db.personDao().findById(personId) != null) { "المواطن غير موجود" }
@@ -94,7 +94,7 @@ class RegistryRepository(
         }
 
     suspend fun updateCitizenCardStatus(actor: ProfileEntity, cardId: String, newStatus: String, notes: String = ""): CitizenCardEntity =
-        withContext(Dispatchers.IO) {
+        db.withTransaction {
             require(newStatus in setOf("ACTIVE", "DISABLED", "CANCELLED")) { "حالة البطاقة غير صالحة" }
             val perms = parsePermissions(actor)
             if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canEditCitizen) throw SecurityException("لا تملك صلاحية إدارة البطاقات")
@@ -115,7 +115,7 @@ class RegistryRepository(
         }
 
     suspend fun replaceCitizenCard(actor: ProfileEntity, oldCardId: String, expiryDate: Long? = null, notes: String = ""): CitizenCardEntity =
-        withContext(Dispatchers.IO) {
+        db.withTransaction {
             val perms = parsePermissions(actor)
             if (UserRole.fromDb(actor.role) != UserRole.ADMIN && !perms.canEditCitizen) throw SecurityException("لا تملك صلاحية إصدار بطاقة بديلة")
             val old = db.citizenCardDao().findById(oldCardId) ?: error("البطاقة السابقة غير موجودة")
