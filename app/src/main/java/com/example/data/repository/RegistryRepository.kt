@@ -5,6 +5,8 @@ import android.provider.Settings
 import androidx.room.withTransaction
 import com.example.data.local.*
 import com.example.data.remote.FirestoreCloudRepository
+import com.example.data.remote.EmployeeAccountGateway
+import com.google.firebase.auth.FirebaseAuth
 import com.example.export.CitizenImportField
 import com.example.export.ExcelCitizensImporter
 import com.example.export.ExcelImportResult
@@ -308,6 +310,31 @@ class RegistryRepository(
             syncStatus = SyncStatus.PENDING.dbValue,
             syncVersion = (existing?.syncVersion ?: 0L) + 1L
         )
+        // New employee accounts created by the verified root manager must exist in Firebase
+        // before they are shown as successfully created on this device.
+        if (existing == null && role == UserRole.EMPLOYEE) {
+            val cloudUser = FirebaseAuth.getInstance().currentUser
+            if (cloudUser?.email == FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL && cloudUser.isEmailVerified) {
+                EmployeeAccountGateway().createEmployee(
+                    requestedUid = profile.id,
+                    username = profile.username,
+                    fullName = profile.fullName,
+                    phone = profile.phone,
+                    password = plainPassword ?: throw IllegalArgumentException("كلمة مرور الموظف مطلوبة"),
+                    permissions = mapOf(
+                        "canAddCitizen" to permissions.canAddCitizen,
+                        "canEditCitizen" to permissions.canEditCitizen,
+                        "canDeleteCitizen" to permissions.canDeleteCitizen,
+                        "canViewReports" to permissions.canViewReports,
+                        "canExport" to permissions.canExport,
+                        "canManageAid" to permissions.canManageAid,
+                        "canManageAreas" to permissions.canManageAreas,
+                        "canManageUsers" to false,
+                        "canBackupRestore" to false
+                    )
+                )
+            }
+        }
         db.profileDao().upsert(profile)
         markSyncPending("profiles", profile.id)
         recordAudit(
