@@ -57,11 +57,11 @@ fun IdCardScreen(
 
     val nName = neighborhoods.firstOrNull { it.id == p.neighborhoodId }?.name ?: ""
     val sName = squares.firstOrNull { it.id == p.squareId }?.name ?: ""
-    val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt) {
+    val previewBmp = remember(p.id, p.updatedAt, settings.updatedAt, currentCard?.id, currentCard?.updatedAt) {
         CitizenCardGenerator.renderCardBitmap(context, p, nName, sName, settings, currentCard)
     }
     var autoSaveMessage by remember(p.id) { mutableStateOf("جارٍ حفظ نسخة البطاقة في الهاتف...") }
-    LaunchedEffect(p.id, p.updatedAt, nName, sName, settings.updatedAt) {
+    LaunchedEffect(p.id, p.updatedAt, nName, sName, settings.updatedAt, currentCard?.id, currentCard?.updatedAt) {
         autoSaveMessage = try {
             withContext(Dispatchers.IO) {
                 CitizenCardGenerator.saveCardToPhone(context, p, nName, sName, settings, currentCard)
