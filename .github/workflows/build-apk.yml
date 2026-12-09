@@ -105,3 +105,5 @@ jobs:
               --title "سجل الفهد - أحدث نسخة APK" \
               --notes "نسخة Android Debug تجريبية مبنية تلقائياً من المشروع."
           fi
+
+# Rebuild after Firebase Android OAuth configuration update.
