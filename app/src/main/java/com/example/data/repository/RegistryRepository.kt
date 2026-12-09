@@ -171,7 +171,8 @@ class RegistryRepository(
             val cleanUser = usernameOrEmail.trim()
             // Online employee login is authoritative. Invalid credentials or disabled accounts
             // never fall back to a stale local password cache.
-            if (FirebaseApp.getApps(context).isNotEmpty()) {
+            val firebaseConfigured = runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
+            if (firebaseConfigured) {
             try {
                 val session = EmployeeAccountGateway().login(cleanUser, password)
                 val permissions = UserPermissions(
