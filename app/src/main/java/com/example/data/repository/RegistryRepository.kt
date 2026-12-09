@@ -7,6 +7,8 @@ import com.example.data.local.*
 import com.example.data.remote.FirestoreCloudRepository
 import com.example.data.remote.EmployeeAccountGateway
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.functions.FirebaseFunctionsException
 import com.example.export.CitizenImportField
 import com.example.export.ExcelCitizensImporter
 import com.example.export.ExcelImportResult
@@ -166,9 +168,52 @@ class RegistryRepository(
     suspend fun authenticate(usernameOrEmail: String, password: String): ProfileEntity =
         withContext(Dispatchers.IO) {
             val cleanUser = usernameOrEmail.trim()
+            // Online employee login is authoritative. Invalid credentials or disabled accounts
+            // never fall back to a stale local password cache.
+            try {
+                val session = EmployeeAccountGateway().login(cleanUser, password)
+                val permissions = UserPermissions(
+                    canAddCitizen = session.permissions["canAddCitizen"] == true,
+                    canEditCitizen = session.permissions["canEditCitizen"] == true,
+                    canDeleteCitizen = session.permissions["canDeleteCitizen"] == true,
+                    canViewReports = session.permissions["canViewReports"] == true,
+                    canExport = session.permissions["canExport"] == true,
+                    canManageAid = session.permissions["canManageAid"] == true,
+                    canManageAreas = session.permissions["canManageAreas"] == true,
+                    canManageUsers = false,
+                    canBackupRestore = false
+                )
+                val existingLocal = db.profileDao().findByUsername(session.username)
+                val cloudProfile = ProfileEntity(
+                    id = session.uid,
+                    username = session.username,
+                    fullName = session.fullName,
+                    phone = session.phone,
+                    role = UserRole.EMPLOYEE.dbValue,
+                    passwordHash = SecurityUtils.hashPassword(password),
+                    permissionsJson = json.encodeToString(permissions),
+                    isActive = true,
+                    lastLoginAt = System.currentTimeMillis(),
+                    createdBy = existingLocal?.createdBy,
+                    createdAt = existingLocal?.createdAt ?: System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis(),
+                    syncStatus = SyncStatus.SYNCED.dbValue,
+                    syncVersion = (existingLocal?.syncVersion ?: 0L) + 1L
+                )
+                db.profileDao().upsert(cloudProfile)
+                recordAudit(cloudProfile, "LOGIN", "profiles", cloudProfile.id,
+                    "تسجيل دخول الموظف " + cloudProfile.fullName + " عبر الحساب السحابي")
+                return@withContext cloudProfile
+            } catch (error: FirebaseFunctionsException) {
+                if (error.code != FirebaseFunctionsException.Code.UNAVAILABLE &&
+                    error.code != FirebaseFunctionsException.Code.DEADLINE_EXCEEDED) throw error
+            } catch (_: FirebaseNetworkException) {
+                // Genuine network outage: allow an already-cached employee to work offline.
+            }
+
             val profile = db.profileDao().findByUsername(cleanUser)
                 ?: db.profileDao().findByEmail(cleanUser)
-                ?: throw IllegalArgumentException("اسم المستخدم أو كلمة المرور غير صحيحة")
+                ?: throw IllegalArgumentException("لا يوجد حساب محلي محفوظ لهذا الموظف؛ اتصل بالإنترنت لتسجيل الدخول أول مرة")
             if (!profile.isActive) {
                 throw IllegalStateException("هذا الحساب معطّل. يرجى مراجعة المدير")
             }
@@ -182,7 +227,7 @@ class RegistryRepository(
                 action = "LOGIN",
                 table = "profiles",
                 recordId = updated.id,
-                summary = "تسجيل دخول المستخدم ${updated.fullName} (${updated.username})"
+                summary = "تسجيل دخول المستخدم " + updated.fullName + " (" + updated.username + ") دون اتصال"
             )
             updated
         }
