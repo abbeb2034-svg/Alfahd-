@@ -65,6 +65,11 @@ jobs:
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
 
+      - name: Install and test Firebase Functions backend
+        run: |
+          npm --prefix functions install
+          npm --prefix functions test
+
       - name: Run Firestore security and sync tests on emulators
         run: firebase emulators:exec --project demo-no-project --only auth,firestore "gradle testDebugUnitTest --no-daemon"
 
