@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.ui.theme.EmeraldPrimaryDark
 import com.example.ui.theme.GoldContainer
+import com.example.auth.GoogleSignInButton
 
 @Composable
 fun LoginScreen(
@@ -45,6 +46,7 @@ fun LoginScreen(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var googleSignInError by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = Modifier
@@ -160,14 +162,15 @@ fun LoginScreen(
                                     .testTag("login_password_input")
                             )
 
-                            if (!errorMessage.isNullOrBlank()) {
+                            val visibleError = googleSignInError ?: errorMessage
+                            if (!visibleError.isNullOrBlank()) {
                                 Surface(
                                     color = MaterialTheme.colorScheme.error.copy(alpha = 0.1f),
                                     shape = MaterialTheme.shapes.small,
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f))
                                 ) {
                                     Text(
-                                        text = errorMessage,
+                                        text = visibleError,
                                         color = MaterialTheme.colorScheme.error,
                                         style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.padding(10.dp)
@@ -193,6 +196,12 @@ fun LoginScreen(
                                     Text("دخول إلى النظام", style = MaterialTheme.typography.labelLarge)
                                 }
                             }
+
+                            GoogleSignInButton(
+                                onAuthSuccess = { googleSignInError = null },
+                                onAuthError = { message -> googleSignInError = message },
+                                modifier = Modifier.fillMaxWidth()
+                            )
 
                             if (!verifiedCloudAdminEmail.isNullOrBlank() && onQuickCloudAdminLogin != null) {
                                 OutlinedButton(
