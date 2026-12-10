@@ -57,6 +57,8 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        // Data safety: no destructive fallback. Every schema change MUST ship an explicit Migration,
+        // otherwise Room fails fast instead of silently wiping local records.
         fun getInstance(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -65,7 +67,6 @@ abstract class AppDatabase : RoomDatabase() {
                     "sijil_alfahd.db"
                 )
                     .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
-                    .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                     .also { INSTANCE = it }
             }
@@ -74,6 +75,9 @@ abstract class AppDatabase : RoomDatabase() {
 }
 
 object DatabaseSeeder {
+    private const val ADMIN_EMAIL = "abbeb2034@gmail.com"
+    private const val LEGACY_ADMIN_EMAIL = "abbeb2031@gmail.com"
+
     private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
 
     suspend fun ensureSeeded(db: AppDatabase) {
@@ -90,7 +94,7 @@ object DatabaseSeeder {
                         id = adminId,
                         username = "abbeb34",
                         fullName = "مدير النظام الرئيسي",
-                        email = "abbeb2031@gmail.com",
+                        email = ADMIN_EMAIL,
                         phone = "770000001",
                         role = UserRole.ADMIN.dbValue,
                         passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
@@ -186,16 +190,16 @@ object DatabaseSeeder {
                     db.profileDao().upsert(
                         legacyAdmin.copy(
                             username = "abbeb34",
-                            email = "abbeb2031@gmail.com",
+                            email = ADMIN_EMAIL,
                             passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
                             updatedAt = System.currentTimeMillis()
                         )
                     )
                 }
-            } else if (targetAdmin.email.isBlank() || targetAdmin.email.equals("abbeb2034@gmail.com", ignoreCase = true)) {
+            } else if (targetAdmin.email.isBlank() || targetAdmin.email.equals(LEGACY_ADMIN_EMAIL, ignoreCase = true)) {
                 db.profileDao().upsert(
                     targetAdmin.copy(
-                        email = "abbeb2031@gmail.com",
+                        email = ADMIN_EMAIL,
                         updatedAt = System.currentTimeMillis()
                     )
                 )
