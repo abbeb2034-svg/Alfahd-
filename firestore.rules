@@ -729,6 +729,69 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // --- 13. private and group chat ---
+    match /chat_conversations/{conversationId} {
+      function isConversationMember(data) {
+        return isSignedIn() &&
+               data.ownerUid == tenantId() &&
+               data.members is list &&
+               request.auth.uid in data.members;
+      }
+
+      allow get, list: if isConversationMember(resource.data);
+
+      allow create: if isActiveUser() &&
+                       incoming().ownerUid == tenantId() &&
+                       incoming().createdBy == request.auth.uid &&
+                       incoming().members is list &&
+                       incoming().members.size() >= 2 &&
+                       incoming().members.size() <= 100 &&
+                       request.auth.uid in incoming().members &&
+                       incoming().type in ['private', 'group'] &&
+                       isStr(incoming().title, 1, 120) &&
+                       isOptionalStr(incoming(), 'lastMessage', 500) &&
+                       incoming().createdAt == request.time &&
+                       incoming().updatedAt == request.time;
+
+      allow update: if isConversationMember(existing()) &&
+                       incoming().ownerUid == existing().ownerUid &&
+                       incoming().members == existing().members &&
+                       incoming().createdBy == existing().createdBy &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']) &&
+                       isOptionalStr(incoming(), 'lastMessage', 500) &&
+                       incoming().updatedAt == request.time;
+
+      allow delete: if false;
+
+      match /messages/{messageId} {
+        function parentConversation() {
+          return get(/databases/$(database)/documents/chat_conversations/$(conversationId)).data;
+        }
+
+        function isParentMember() {
+          return isSignedIn() &&
+                 parentConversation().ownerUid == tenantId() &&
+                 request.auth.uid in parentConversation().members;
+        }
+
+        allow get, list: if isParentMember();
+
+        allow create: if isParentMember() &&
+                         incoming().ownerUid == parentConversation().ownerUid &&
+                         incoming().conversationId == conversationId &&
+                         incoming().senderUid == request.auth.uid &&
+                         isStr(incoming().senderName, 1, 150) &&
+                         isStr(incoming().body, 1, 4000) &&
+                         incoming().createdAt == request.time &&
+                         incoming().keys().hasOnly([
+                           'ownerUid', 'conversationId', 'senderUid',
+                           'senderName', 'body', 'createdAt'
+                         ]);
+
+        allow update, delete: if false;
+      }
+    }
+
     // --- 12. sync_metadata ---
     match /sync_metadata/{syncId} {
       allow get: if isValidId(syncId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
