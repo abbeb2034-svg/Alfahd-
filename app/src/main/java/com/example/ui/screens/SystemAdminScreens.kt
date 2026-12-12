@@ -129,6 +129,7 @@ fun SettingsScreen(
     viewModel: MainViewModel,
     isAdmin: Boolean,
     googleEmail: String? = null,
+    isCloudConnected: Boolean = !googleEmail.isNullOrBlank(),
     onCloudSync: (() -> Unit)? = null
 ) {
     val settings by viewModel.settings.collectAsStateWithLifecycle()
@@ -144,7 +145,6 @@ fun SettingsScreen(
     var gov by remember(settings.defaultGovernorate) { mutableStateOf(settings.defaultGovernorate) }
     var dist by remember(settings.defaultDistrict) { mutableStateOf(settings.defaultDistrict) }
     var landscapeDefault by remember(settings.defaultOrientation) { mutableStateOf(settings.defaultOrientation == "landscape") }
-    var autoSync by remember(settings.autoSyncEnabled) { mutableStateOf(settings.autoSyncEnabled) }
 
     val previewSettings = remember(
         settings,
@@ -156,8 +156,7 @@ fun SettingsScreen(
         headerFontSizeSp,
         gov,
         dist,
-        landscapeDefault,
-        autoSync
+        landscapeDefault
     ) {
         settings.copy(
             organizationTitle = orgTitle,
@@ -169,7 +168,7 @@ fun SettingsScreen(
             defaultGovernorate = gov,
             defaultDistrict = dist,
             defaultOrientation = if (landscapeDefault) "landscape" else "portrait",
-            autoSyncEnabled = autoSync
+            autoSyncEnabled = true
         )
     }
 
@@ -320,36 +319,25 @@ fun SettingsScreen(
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("المزامنة السحابية التلقائية عبر Firebase Firestore", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "لا حاجة لإدخال روابط أو مفاتيح يدوياً. يستخدم التطبيق إعداد Firebase المدمج، ويحفظ البيانات محلياً دون إنترنت ثم يزامنها تلقائياً عند توفر الاتصال وتسجيل الدخول بالحساب المصرح به.",
+                        "يعتمد التطبيق على الخادم وقاعدة البيانات المركزية. تُرسل التعديلات إلى الخادم فوراً، وتظهر تغييرات الأجهزة الأخرى تلقائياً عند وصول تحديثاتها.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    if (googleEmail.isNullOrBlank()) {
-                        Text(
-                            "حالة الربط: التطبيق يعمل محلياً حالياً. اربط حساب Google المصرح به من هنا لتفعيل المزامنة السحابية ورفع العمليات المعلقة.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error
-                        )
-                        GoogleSignInButton(
-                            onAuthSuccess = { },
-                            onAuthError = { viewModel.showMessage(it) },
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    } else {
-                        Text(
-                            "حساب المزامنة المرتبط: $googleEmail",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("مزامنة تلقائية عند عودة الإنترنت")
-                        Switch(checked = autoSync, onCheckedChange = { if (isAdmin) autoSync = it })
-                    }
+                    Text(
+                        if (isCloudConnected) {
+                            if (googleEmail.isNullOrBlank()) "حالة الخادم: متصل بحساب الموظف المصرح به"
+                            else "حالة الخادم: متصل بالحساب $googleEmail"
+                        } else {
+                            "حالة الخادم: غير متصل. أعد تسجيل الدخول بعد التحقق من اتصال الإنترنت."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isCloudConnected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                    )
+                    Text(
+                        "المزامنة التلقائية إلزامية ومفعّلة دائماً عند توفر الإنترنت.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
 
                     if (isAdmin) {
                         Button(
@@ -403,7 +391,7 @@ fun SettingsScreen(
             Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("دليل الاستخدام السريع", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
-                    Text("1. يعمل التطبيق دون إنترنت بشكل كامل ويحفظ السجلات والصور محلياً فورياً.", style = MaterialTheme.typography.bodySmall)
+                    Text("1. يتطلب التطبيق اتصالاً بالإنترنت، وتُحفظ العمليات في قاعدة البيانات المركزية.", style = MaterialTheme.typography.bodySmall)
                     Text("2. عند إضافة مواطن، اختر الحارة أولاً لتظهر المربعات التابعة لها فقط.", style = MaterialTheme.typography.bodySmall)
                     Text("3. الهوية الوطنية تتطلب صورتين (الوجه والخلف)، وبقية الوثائق تتطلب صورة واحدة.", style = MaterialTheme.typography.bodySmall)
                     Text("4. تصدر الكشوفات بصيغتي PDF وExcel (.xlsx) بترويسة وعناوين أعمدة متكررة في كل صفحة.", style = MaterialTheme.typography.bodySmall)
