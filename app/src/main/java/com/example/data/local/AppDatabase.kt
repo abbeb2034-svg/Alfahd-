@@ -4,9 +4,6 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import com.example.util.SecurityUtils
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 
 @Database(
     entities = [
@@ -83,135 +80,13 @@ abstract class AppDatabase : RoomDatabase() {
 }
 
 object DatabaseSeeder {
-    private val json = Json { encodeDefaults = true; ignoreUnknownKeys = true }
-
     suspend fun ensureSeeded(db: AppDatabase) {
-        val profileCount = db.profileDao().count()
-        if (profileCount == 0) {
-            val adminId = SecurityUtils.newUuid()
-            val empId = SecurityUtils.newUuid()
-            val adminPerms = json.encodeToString(UserPermissions.forRole(UserRole.ADMIN))
-            val empPerms = json.encodeToString(UserPermissions.forRole(UserRole.EMPLOYEE))
-
-            db.profileDao().upsertAll(
-                listOf(
-                    ProfileEntity(
-                        id = adminId,
-                        username = "abbeb34",
-                        fullName = "مدير النظام الرئيسي",
-                        email = "abbeb2034@gmail.com",
-                        phone = "770000001",
-                        role = UserRole.ADMIN.dbValue,
-                        passwordHash = SecurityUtils.hashPassword("Aa0012365400"),
-                        permissionsJson = adminPerms,
-                        isActive = true
-                    ),
-                    ProfileEntity(
-                        id = empId,
-                        username = "emp1",
-                        fullName = "موظف السجل الميداني",
-                        phone = "770000002",
-                        role = UserRole.EMPLOYEE.dbValue,
-                        passwordHash = SecurityUtils.hashPassword("Emp@123"),
-                        permissionsJson = empPerms,
-                        isActive = true,
-                        createdBy = adminId
-                    )
-                )
-            )
-
-            // Default neighborhoods & squares so dropdowns work immediately on first use
-            val n1 = NeighborhoodEntity(
-                id = SecurityUtils.newUuid(),
-                name = "حارة الفهد المركزية",
-                governorate = "عدن",
-                district = "المنصورة",
-                aqilName = "أحمد صالح الميسري",
-                aqilPhone = "771111111",
-                createdBy = adminId,
-                createdByName = "مدير النظام الرئيسي"
-            )
-            val n2 = NeighborhoodEntity(
-                id = SecurityUtils.newUuid(),
-                name = "حارة السلام الشرقية",
-                governorate = "عدن",
-                district = "المنصورة",
-                aqilName = "سالم عبده الحربي",
-                aqilPhone = "772222222",
-                createdBy = adminId,
-                createdByName = "مدير النظام الرئيسي"
-            )
-            db.neighborhoodDao().upsertAll(listOf(n1, n2))
-
-            db.residentialSquareDao().upsertAll(
-                listOf(
-                    ResidentialSquareEntity(
-                        id = SecurityUtils.newUuid(),
-                        neighborhoodId = n1.id,
-                        name = "مربع (أ)",
-                        squareCode = "SQ-A1",
-                        representativeName = "خالد ناصر العولقي",
-                        representativePhone = "773333331",
-                        createdBy = adminId,
-                        createdByName = "مدير النظام الرئيسي"
-                    ),
-                    ResidentialSquareEntity(
-                        id = SecurityUtils.newUuid(),
-                        neighborhoodId = n1.id,
-                        name = "مربع (ب)",
-                        squareCode = "SQ-A2",
-                        representativeName = "محمد علي اليافعي",
-                        representativePhone = "773333332",
-                        createdBy = adminId,
-                        createdByName = "مدير النظام الرئيسي"
-                    ),
-                    ResidentialSquareEntity(
-                        id = SecurityUtils.newUuid(),
-                        neighborhoodId = n2.id,
-                        name = "مربع (1)",
-                        squareCode = "SQ-B1",
-                        representativeName = "ياسر حسن باوزير",
-                        representativePhone = "774444441",
-                        createdBy = adminId,
-                        createdByName = "مدير النظام الرئيسي"
-                    ),
-                    ResidentialSquareEntity(
-                        id = SecurityUtils.newUuid(),
-                        neighborhoodId = n2.id,
-                        name = "مربع (2)",
-                        squareCode = "SQ-B2",
-                        representativeName = "طارق سعيد المقطري",
-                        representativePhone = "774444442",
-                        createdBy = adminId,
-                        createdByName = "مدير النظام الرئيسي"
-                    )
-                )
-            )
-        } else {
-            val targetAdmin = db.profileDao().findByUsername("abbeb34")
-            if (targetAdmin == null) {
-                val legacyAdmin = db.profileDao().findByUsername("admin")
-                if (legacyAdmin != null) {
-                    db.profileDao().upsert(
-                        legacyAdmin.copy(
-                            username = "abbeb34",
-                            email = "abbeb2034@gmail.com",
-                            updatedAt = System.currentTimeMillis()
-                        )
-                    )
-                }
-            } else if (!targetAdmin.email.equals("abbeb2034@gmail.com", ignoreCase = true)) {
-                db.profileDao().upsert(
-                    targetAdmin.copy(
-                        email = "abbeb2034@gmail.com",
-                        updatedAt = System.currentTimeMillis()
-                    )
-                )
-            }
-        }
-
+        // No local demo accounts or sample citizen areas are created.
+        // Real accounts and organization data must come from the online service.
         if (db.appSettingsDao().getSettingsOnce() == null) {
-            db.appSettingsDao().upsert(AppSettingsEntity())
+            db.appSettingsDao().upsert(
+                AppSettingsEntity(syncStatus = SyncStatus.SYNCED.dbValue)
+            )
         }
     }
 }
