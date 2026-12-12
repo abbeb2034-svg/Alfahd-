@@ -645,6 +645,7 @@ private fun AuthenticatedAppContent(
                                 viewModel = viewModel,
                                 isAdmin = isAdmin,
                                 googleEmail = googleEmail,
+                                isCloudConnected = cloudSyncViewModel != null,
                                 onCloudSync = performCloudSync
                             )
                         }
