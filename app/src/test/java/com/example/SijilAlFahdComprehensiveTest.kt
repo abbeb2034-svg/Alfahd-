@@ -358,21 +358,11 @@ class SijilAlFahdComprehensiveTest {
     }
 
     @Test
-    fun `verified admin profile can manage users with granular permissions`() = runBlocking {
-        // Verified Google Admin login creates/updates local admin linked to abbeb2034@gmail.com
-        val cloudAdmin = repo.loginAsVerifiedCloudAdmin("abbeb2034@gmail.com", "مدير النظام الرئيسي")
-        assertEquals(UserRole.ADMIN.dbValue, cloudAdmin.role)
-        assertEquals("abbeb2034@gmail.com", cloudAdmin.email)
-
-        // Password-based local administrator login is deliberately disabled.
-        try {
-            repo.authenticate("abbeb2034@gmail.com", "Aa0012365400")
-            fail("Administrator password must not bypass verified Google authentication")
-        } catch (_: Exception) {
-            // Expected: administrator access requires a verified online identity.
-        }
-
-        // Admin creates a local representative with custom granular permissions; cloud employee provisioning is tested separately
+    fun `admin profile can manage existing users with granular permissions`() = runBlocking {
+        // This is a local Room/Robolectric unit test. Use fixture profiles and avoid
+        // FirebaseAuth/network-dependent provisioning, which is covered by integration tests.
+        val admin = adminActor()
+        val employee = employeeActor()
         val customPerms = UserPermissions(
             canAddCitizen = true,
             canEditCitizen = true,
@@ -384,54 +374,51 @@ class SijilAlFahdComprehensiveTest {
             canManageUsers = true,
             canBackupRestore = false
         )
-        val delegatedUser = repo.saveUser(
-            actor = cloudAdmin,
-            existingId = null,
-            username = "supervisor_user",
-            fullName = "مشرف ميداني",
-            phone = "775001122",
+
+        val updatedEmployee = repo.saveUser(
+            actor = admin,
+            existingId = employee.id,
+            username = employee.username,
+            fullName = "موظف بصلاحيات مخصصة",
+            phone = employee.phone,
             role = UserRole.REPRESENTATIVE,
-            plainPassword = "Sup@1234",
+            plainPassword = null,
             permissions = customPerms,
-            isActive = true,
-            email = "supervisor@sijil.test"
+            isActive = true
         )
-        val parsed = repo.parsePermissions(delegatedUser)
+        val parsed = repo.parsePermissions(updatedEmployee)
         assertTrue(parsed.canEditCitizen)
         assertTrue(parsed.canManageUsers)
         assertFalse(parsed.canDeleteCitizen)
         assertFalse(parsed.canBackupRestore)
 
-        // Delegated user with canManageUsers CAN create subordinate users
-        val subEmployee = repo.saveUser(
-            actor = delegatedUser,
-            existingId = null,
-            username = "sub_emp",
-            fullName = "موظف فرعي",
-            phone = "775009988",
-            role = UserRole.REPRESENTATIVE,
-            plainPassword = "Sub@1234",
-            permissions = UserPermissions.forRole(UserRole.EMPLOYEE),
-            isActive = true
+        // A delegated manager may update an existing subordinate but cannot promote
+        // that account to the system-admin role.
+        val delegated = ProfileEntity(
+            id = "test-delegated-manager",
+            username = "delegated_manager",
+            fullName = "مشرف اختبار",
+            role = UserRole.REPRESENTATIVE.dbValue,
+            passwordHash = SecurityUtils.hashPassword("test-only-password"),
+            permissionsJson = """{"canManageUsers":true}""",
+            syncStatus = SyncStatus.SYNCED.dbValue
         )
-        assertEquals("sub_emp", subEmployee.username)
-
-        // Delegated non-admin user CANNOT escalate someone to ADMIN
+        db.profileDao().upsert(delegated)
         try {
             repo.saveUser(
-                actor = delegatedUser,
-                existingId = subEmployee.id,
-                username = "sub_emp",
-                fullName = "محاولة ترقية",
-                phone = "",
+                actor = delegated,
+                existingId = updatedEmployee.id,
+                username = updatedEmployee.username,
+                fullName = "محاولة ترقية غير مصرح بها",
+                phone = updatedEmployee.phone,
                 role = UserRole.ADMIN,
                 plainPassword = null,
                 permissions = UserPermissions.forRole(UserRole.ADMIN),
                 isActive = true
             )
-            fail("Non-admin must not promote user to ADMIN")
+            fail("Non-admin must not promote a user to ADMIN")
         } catch (_: SecurityException) {
-            // Expected
+            // Expected.
         }
     }
 
