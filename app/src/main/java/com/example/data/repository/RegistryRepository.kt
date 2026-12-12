@@ -332,9 +332,6 @@ class RegistryRepository(
             if (role == UserRole.ADMIN || existing?.role == UserRole.ADMIN.dbValue) {
                 throw SecurityException("تعديل أو إنشاء حساب مدير النظام متاح لمدير النظام فقط")
             }
-            if (permissions.canManageUsers) {
-                throw SecurityException("منح صلاحية إدارة المستخدمين متاح لمدير النظام فقط")
-            }
         }
 
         val passwordHash = when {
@@ -431,7 +428,7 @@ class RegistryRepository(
         require(id != actor.id) { "لا يمكنك حذف أو تعطيل حسابك الحالي" }
         val target = db.profileDao().findById(id) ?: return@withContext
         require(UserRole.fromDb(target.role) != UserRole.ADMIN) { "لا يمكن حذف حساب مدير النظام" }
-        if (UserRole.fromDb(target.role) == UserRole.EMPLOYEE) {
+        if (UserRole.fromDb(target.role) != UserRole.ADMIN) {
             val cloudUser = FirebaseAuth.getInstance().currentUser
             if (cloudUser == null) {
                 throw SecurityException("تعطيل الحساب يتطلب اتصال المدير بالخادم")
