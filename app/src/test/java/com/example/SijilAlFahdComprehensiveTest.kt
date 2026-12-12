@@ -36,6 +36,49 @@ class SijilAlFahdComprehensiveTest {
             .build()
         repo = RegistryRepository(context, db)
         DatabaseSeeder.ensureSeeded(db)
+
+        // Domain tests use explicit fixtures; production no longer seeds demo users or areas.
+        val adminId = "test-admin-profile"
+        db.profileDao().upsertAll(
+            listOf(
+                ProfileEntity(
+                    id = adminId,
+                    username = "abbeb34",
+                    fullName = "مدير اختبار",
+                    email = "test-admin@example.invalid",
+                    role = UserRole.ADMIN.dbValue,
+                    passwordHash = SecurityUtils.hashPassword("test-only-password"),
+                    permissionsJson = "{}",
+                    syncStatus = SyncStatus.SYNCED.dbValue
+                ),
+                ProfileEntity(
+                    id = "test-employee-profile",
+                    username = "emp1",
+                    fullName = "موظف اختبار",
+                    role = UserRole.EMPLOYEE.dbValue,
+                    passwordHash = SecurityUtils.hashPassword("test-only-password"),
+                    permissionsJson = "{}",
+                    createdBy = adminId,
+                    syncStatus = SyncStatus.SYNCED.dbValue
+                )
+            )
+        )
+        val neighborhoodId = "test-neighborhood-1"
+        db.neighborhoodDao().upsert(
+            NeighborhoodEntity(
+                id = neighborhoodId,
+                name = "حارة الاختبار",
+                syncStatus = SyncStatus.SYNCED.dbValue
+            )
+        )
+        db.residentialSquareDao().upsert(
+            ResidentialSquareEntity(
+                id = "test-square-1",
+                neighborhoodId = neighborhoodId,
+                name = "مربع الاختبار",
+                syncStatus = SyncStatus.SYNCED.dbValue
+            )
+        )
     }
 
     @After
