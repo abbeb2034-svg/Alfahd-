@@ -58,7 +58,8 @@ import com.example.util.SecurityUtils
 fun AidProgramsScreen(
     viewModel: MainViewModel,
     canManageAid: Boolean,
-    onOpenProgram: (String) -> Unit
+    onOpenProgram: (String) -> Unit,
+    onCloudSync: (() -> Unit)? = null
 ) {
     val programs by viewModel.aidPrograms.collectAsStateWithLifecycle()
     var showCreateDialog by remember { mutableStateOf(false) }
@@ -149,9 +150,10 @@ fun AidProgramsScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        val newProgramId = SecurityUtils.newUuid()
                         viewModel.saveAidProgram(
                             AidProgramEntity(
-                                id = SecurityUtils.newUuid(),
+                                id = newProgramId,
                                 name = name,
                                 aidType = aidType,
                                 donorName = donor,
@@ -161,7 +163,11 @@ fun AidProgramsScreen(
                                 defaultAmount = amount.toDoubleOrNull() ?: 0.0,
                                 notes = notes
                             )
-                        ) { showCreateDialog = false }
+                        ) {
+                            showCreateDialog = false
+                            onCloudSync?.invoke()
+                            onOpenProgram(newProgramId)
+                        }
                     },
                     enabled = name.isNotBlank()
                 ) { Text("حفظ البرنامج") }
@@ -177,7 +183,8 @@ fun AidDetailScreen(
     programId: String,
     viewModel: MainViewModel,
     canManageAid: Boolean,
-    onOpenDelivery: (String) -> Unit = {}
+    onOpenDelivery: (String) -> Unit = {},
+    onCloudSync: (() -> Unit)? = null
 ) {
     val programs by viewModel.aidPrograms.collectAsStateWithLifecycle()
     val program = programs.firstOrNull { it.id == programId }
@@ -431,7 +438,10 @@ fun AidDetailScreen(
                 Button(
                     onClick = {
                         val picked = selectedIds.filterValues { it }.keys.filter { id -> filteredCandidates.any { it.id == id } }
-                        if (picked.isNotEmpty()) viewModel.addBeneficiaries(program.id, picked, program.defaultQuantity, program.defaultAmount)
+                        if (picked.isNotEmpty()) {
+                            viewModel.addBeneficiaries(program.id, picked, program.defaultQuantity, program.defaultAmount)
+                            onCloudSync?.invoke()
+                        }
                         showAddBeneficiariesDialog = false
                     },
                     enabled = selectedIds.any { it.value && filteredCandidates.any { citizen -> citizen.id == it.key } }
