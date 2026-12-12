@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 class FirestoreCloudRepository(
@@ -896,6 +897,47 @@ class FirestoreCloudRepository(
      * Imports parent area records first. Firestore rules scope reads to the signed-in owner;
      * pending local edits are preserved.
      */
+    private suspend fun pullTenantProfiles(localDb: AppDatabase, uid: String, currentUid: String): Int {
+        val snapshot = scopedQuery(COL_PROFILES, uid).get().await()
+        val updates = mutableListOf<ProfileEntity>()
+        for (document in snapshot.documents) {
+            val cloud = document.toObject(
+                CloudProfile::class.java,
+                DocumentSnapshot.ServerTimestampBehavior.ESTIMATE
+            ) ?: continue
+            if (cloud.ownerUid != uid || cloud.id.isBlank() || cloud.id == currentUid) continue
+            val local = localDb.profileDao().findById(cloud.id)
+            if (local != null && local.syncStatus != SyncStatus.SYNCED.dbValue) continue
+            val permissions = UserPermissions(
+                canAddCitizen = cloud.canAddCitizen,
+                canEditCitizen = cloud.canEditCitizen,
+                canDeleteCitizen = cloud.canDeleteCitizen,
+                canViewReports = cloud.canViewReports,
+                canExport = cloud.canExport,
+                canManageAid = cloud.canManageAid,
+                canManageAreas = cloud.canManageAreas,
+                canManageUsers = cloud.canManageUsers,
+                canBackupRestore = cloud.canBackupRestore
+            )
+            updates += ProfileEntity(
+                id = cloud.id,
+                username = cloud.username,
+                fullName = cloud.fullName,
+                email = cloud.email.orEmpty(),
+                phone = cloud.phone.orEmpty(),
+                role = cloud.role,
+                passwordHash = "SERVER_AUTH_ONLY",
+                permissionsJson = jsonParser.encodeToString(permissions),
+                isActive = cloud.isActive,
+                createdAt = cloud.createdAt?.toDate()?.time ?: local?.createdAt ?: System.currentTimeMillis(),
+                updatedAt = cloud.updatedAt?.toDate()?.time ?: System.currentTimeMillis(),
+                syncStatus = SyncStatus.SYNCED.dbValue
+            )
+        }
+        if (updates.isNotEmpty()) localDb.profileDao().upsertAll(updates)
+        return updates.size
+    }
+
     private suspend fun pullNeighborhoods(localDb: AppDatabase, uid: String): Int {
         val snapshot = scopedQuery(COL_NEIGHBORHOODS, uid).get().await()
         var imported = 0
@@ -1068,7 +1110,7 @@ class FirestoreCloudRepository(
         val canAddCitizen = isAdmin || (isActive && (profileSnap.getBoolean("canAddCitizen") ?: false))
         val canEditCitizen = isAdmin || (isActive && (profileSnap.getBoolean("canEditCitizen") ?: false))
 
-        var imported = 0
+        var imported = pullTenantProfiles(localDb, tenantId, user.uid)
         if (canAddCitizen || canEditCitizen || canManageAreas) {
             imported += pullNeighborhoods(localDb, tenantId)
             imported += pullResidentialSquares(localDb, tenantId)
