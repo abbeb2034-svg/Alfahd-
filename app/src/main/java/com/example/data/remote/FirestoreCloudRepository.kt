@@ -56,7 +56,7 @@ class FirestoreCloudRepository(
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
-            ?: throw IllegalStateException("يجب تسجيل الدخول بحساب Google قبل المزامنة مع السحابة")
+            ?: throw IllegalStateException("يجب تسجيل الدخول بحساب معتمد قبل الاتصال بالخادم")
     }
 
     /**
@@ -990,7 +990,7 @@ class FirestoreCloudRepository(
                 synced = 0,
                 failed = 0,
                 pending = localDb.syncMetadataDao().getPendingOrFailed().size,
-                message = "يرجى تسجيل الدخول بحساب Google لتفعيل المزامنة مع Firestore"
+                message = "يرجى تسجيل الدخول بحساب المدير أو الموظف لتفعيل الاتصال بالخادم"
             )
 
         ensureUserProfile(user.displayName ?: "مستخدم سجل الفهد", user.email ?: "")
