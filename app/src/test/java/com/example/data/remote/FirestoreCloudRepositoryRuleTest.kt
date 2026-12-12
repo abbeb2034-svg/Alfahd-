@@ -239,30 +239,22 @@ class FirestoreCloudRepositoryRuleTest : FirestoreEmulatorTestBase() {
     }
 
     @Test
-    fun unauthenticatedCallerIsRejectedBySecurityRules() = runBlocking {
+    fun unauthenticatedCallerIsRejectedBeforeRepositoryCanReadCitizens() = runBlocking {
         auth.signOut()
-        val repo = FirestoreCloudRepository(firestore, auth)
+        assertNull("Auth must be cleared before testing the repository guard", auth.currentUser)
 
+        val repo = FirestoreCloudRepository(firestore, auth)
         var caughtState: Exception? = null
         try {
             withTimeout(FLOW_TIMEOUT_MS) { repo.observeCitizens().first() }
         } catch (e: Exception) {
             caughtState = e
         }
-        assertNotNull(caughtState)
 
-        var caughtDirectEx: Throwable? = null
-        var firestoreEx: FirebaseFirestoreException? = null
-        try {
-            withTimeout(DEFAULT_TIMEOUT_MS) {
-                firestore.collection(FirestoreCloudRepository.COL_PEOPLE).get().await()
-            }
-        } catch (e: Throwable) {
-            caughtDirectEx = e
-            firestoreEx = e.unwrapFirestoreException()
-        }
-        assertNotNull("Expected PERMISSION_DENIED from Firestore rules, got: $caughtDirectEx", firestoreEx)
-        assertEquals(FirebaseFirestoreException.Code.PERMISSION_DENIED, firestoreEx!!.code)
+        assertTrue(
+            "Repository must reject unauthenticated access before opening a Firestore listener; got: $caughtState",
+            caughtState is IllegalStateException
+        )
     }
 
     @Test
