@@ -792,6 +792,14 @@ service cloud.firestore {
       }
     }
 
+    // Tenant reset marker is server-written only and readable by members of that tenant.
+    match /tenant_registry_state/{tenantDocumentId} {
+      allow get: if isValidId(tenantDocumentId) &&
+                    tenantDocumentId == tenantId() &&
+                    (isBootstrapAdmin() || isActiveUser());
+      allow list, create, update, delete: if false;
+    }
+
     // --- 12. sync_metadata ---
     match /sync_metadata/{syncId} {
       allow get: if isValidId(syncId) && (isAdmin() || (isSignedIn() && existing().ownerUid == tenantId()));
