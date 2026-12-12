@@ -127,6 +127,25 @@ class FirestoreCloudRepository(
     fun observeAuditLogs(): Flow<List<CloudAuditLog>> = observeCollection(COL_AUDIT_LOGS)
     fun observeSyncMetadata(): Flow<List<CloudSyncMetadata>> = observeCollection(COL_SYNC_METADATA)
 
+    /**
+     * Emits the latest server timestamp written by another device in this tenant.
+     * A Firestore listener makes remote edits visible without waiting for the periodic worker.
+     */
+    fun observeRemoteDeviceChanges(deviceId: String): Flow<Long> = flow {
+        val tenantId = requireTenantId()
+        emitAll(
+            scopedQuery(COL_SYNC_METADATA, tenantId).snapshots().map { snapshot ->
+                snapshot.documents.asSequence()
+                    .filter {
+                        it.getString("ownerUid") == tenantId &&
+                            it.getString("deviceId") != deviceId
+                    }
+                    .mapNotNull { it.getTimestamp("updatedAt")?.toDate()?.time }
+                    .maxOrNull() ?: 0L
+            }
+        )
+    }
+
     fun observeSettings(): Flow<CloudAppSettings?> = flow {
         val uid = requireTenantId()
         val docRef = db.collection(COL_APP_SETTINGS).document(uid)
@@ -982,6 +1001,34 @@ class FirestoreCloudRepository(
             }
         }
         return imported
+    }
+
+    /**
+     * Pull-only refresh used by the realtime device-change listener.
+     * It never uploads local rows, so a remote update cannot be overwritten by a stale cache.
+     */
+    suspend fun pullRemoteChanges(localDb: AppDatabase): Int = withContext(Dispatchers.IO) {
+        val user = auth.currentUser ?: return@withContext 0
+        ensureUserProfile(user.displayName ?: "مستخدم سجل الفهد", user.email ?: "")
+        val tenantId = requireTenantId()
+        val profileSnap = db.collection(COL_PROFILES).document(user.uid).get().await()
+        val isActive = profileSnap.getBoolean("isActive") ?: false
+        val isAdmin = isCurrentBootstrapAdmin() ||
+            (isActive && profileSnap.getString("role") == UserRole.ADMIN.dbValue)
+        val canManageAreas = isAdmin || (isActive && (profileSnap.getBoolean("canManageAreas") ?: false))
+        val canAddCitizen = isAdmin || (isActive && (profileSnap.getBoolean("canAddCitizen") ?: false))
+        val canEditCitizen = isAdmin || (isActive && (profileSnap.getBoolean("canEditCitizen") ?: false))
+
+        var imported = 0
+        if (canAddCitizen || canEditCitizen || canManageAreas) {
+            imported += pullNeighborhoods(localDb, tenantId)
+            imported += pullResidentialSquares(localDb, tenantId)
+        }
+        if (canAddCitizen || canEditCitizen) {
+            imported += pullCitizens(localDb, tenantId)
+            imported += pullCitizenCards(localDb, tenantId)
+        }
+        imported
     }
 
     suspend fun syncLocalDatabase(localDb: AppDatabase): SyncSummary = withContext(Dispatchers.IO) {
