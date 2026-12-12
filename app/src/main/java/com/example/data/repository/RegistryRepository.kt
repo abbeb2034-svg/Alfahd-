@@ -1206,7 +1206,7 @@ class RegistryRepository(
         db.syncMetadataDao().upsert(item)
         // Queue a network-constrained cloud round-trip immediately after every local mutation.
         // The app UI itself is blocked whenever validated internet is unavailable.
-        SyncWorker.scheduleImmediateOnConnect(context)
+        runCatching { SyncWorker.scheduleImmediateOnConnect(context) }
     }
 
     // Real Supabase PostgREST & Storage Synchronization
