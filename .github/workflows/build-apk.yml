@@ -7,7 +7,6 @@ on:
 permissions:
   contents: write
 
-# Avoid parallel builds racing to create different debug signing keys.
 concurrency:
   group: sijil-alfahd-apk-${{ github.ref }}
   cancel-in-progress: true
@@ -16,30 +15,24 @@ jobs:
   build-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 45
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
-
       - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-
-      # Cache a stable DEBUG key across CI runs. This is not a release/upload key.
       - name: Restore stable debug signing key
         id: debug-key
         uses: actions/cache@v4
         with:
           path: debug.keystore
           key: sijil-alfahd-debug-keystore-v1-${{ runner.os }}
-
       - name: Create debug signing key when cache is empty
         if: steps.debug-key.outputs.cache-hit != 'true'
         run: |
@@ -52,48 +45,37 @@ jobs:
             -keysize 2048 \
             -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
-
       - name: Verify debug signing key
         run: |
           test -s debug.keystore
           keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey
-
       - name: Set up Node.js for Firebase Emulator tests
         uses: actions/setup-node@v4
         with:
           node-version: '20'
-
       - name: Install Firebase CLI
         run: npm install --global firebase-tools
-
       - name: Install and test Firebase Functions backend
         timeout-minutes: 8
         run: |
           npm --prefix functions install
           npm --prefix functions test
-
       - name: Install Firestore rules test dependencies
         run: npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase
-
-      # Shut down Firestore emulator before running Android unit tests.
+      # Start both emulators: Android repository tests sign in through Firebase Auth.
       - name: Run Firestore security and sync tests on emulator
         timeout-minutes: 12
-        run: firebase emulators:exec --non-interactive --project demo-no-project --only firestore "node --test --test-reporter=spec firestore.test.js"
-
-      # Plain console output and stack traces make stalled/failing CI runs diagnosable.
+        run: firebase emulators:exec --non-interactive --project demo-no-project --only firestore,auth "node --test --test-reporter=spec firestore.test.js"
       - name: Run Android unit tests
         timeout-minutes: 12
         run: gradle testDebugUnitTest --no-daemon --console=plain --stacktrace
-
       - name: Build Debug APK
         timeout-minutes: 15
         run: gradle assembleDebug --no-daemon --console=plain --stacktrace
-
       - name: Verify APK output
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
-
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
@@ -101,7 +83,6 @@ jobs:
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
-
       - name: Publish Direct APK Download in GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
