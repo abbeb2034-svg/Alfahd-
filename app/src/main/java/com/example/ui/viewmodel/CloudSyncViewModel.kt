@@ -6,7 +6,6 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.remote.CloudCitizen
 import com.example.data.remote.FirestoreCloudRepository
-import com.example.data.sync.SyncWorker
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
