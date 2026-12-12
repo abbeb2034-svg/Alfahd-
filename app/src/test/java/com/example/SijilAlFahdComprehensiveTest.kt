@@ -202,8 +202,24 @@ class SijilAlFahdComprehensiveTest {
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
 
-        val rep1 = repo.saveUser(admin, null, "rep_one", "المندوب الأول", "771001001", UserRole.REPRESENTATIVE, "Pass123", UserPermissions.forRole(UserRole.REPRESENTATIVE), true)
-        val rep2 = repo.saveUser(admin, null, "rep_two", "المندوب الثاني", "772002002", UserRole.REPRESENTATIVE, "Pass123", UserPermissions.forRole(UserRole.REPRESENTATIVE), true)
+        // Seed representative profiles directly: this test verifies local assignment
+        // history, not the Firebase callable used to provision new employee accounts.
+        val template = employeeActor()
+        val rep1 = template.copy(
+            id = "test-representative-one",
+            username = "rep_one",
+            fullName = "المندوب الأول",
+            phone = "771001001",
+            role = UserRole.REPRESENTATIVE.dbValue
+        )
+        val rep2 = template.copy(
+            id = "test-representative-two",
+            username = "rep_two",
+            fullName = "المندوب الثاني",
+            phone = "772002002",
+            role = UserRole.REPRESENTATIVE.dbValue
+        )
+        db.profileDao().upsertAll(listOf(rep1, rep2))
 
         repo.saveResidentialSquare(admin, sq.id, neigh.id, sq.name, sq.squareCode, rep1, "", "", "")
         repo.saveResidentialSquare(admin, sq.id, neigh.id, sq.name, sq.squareCode, rep2, "", "", "")
