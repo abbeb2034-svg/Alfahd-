@@ -24,6 +24,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 
@@ -34,6 +35,14 @@ private data class ChatConversationItem(
     val members: List<String>,
     val lastMessage: String,
     val updatedAt: Long
+)
+
+private data class ChatUserItem(
+    val id: String,
+    val username: String,
+    val fullName: String,
+    val role: String,
+    val isActive: Boolean
 )
 
 private data class ChatMessageItem(
@@ -51,8 +60,8 @@ fun ChatScreen(
     firestore: FirebaseFirestore
 ) {
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
-    val profiles by viewModel.profiles.collectAsStateWithLifecycle()
     val uid = currentUser?.id.orEmpty()
+    var chatUsers by remember { mutableStateOf<List<ChatUserItem>>(emptyList()) }
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<ChatConversationItem>>(emptyList()) }
     var messages by remember { mutableStateOf<List<ChatMessageItem>>(emptyList()) }
@@ -61,6 +70,34 @@ fun ChatScreen(
     var createError by remember { mutableStateOf<String?>(null) }
     var messageText by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+
+    LaunchedEffect(uid, firestore) {
+        if (uid.isBlank()) return@LaunchedEffect
+        val authUser = FirebaseAuth.getInstance().currentUser ?: return@LaunchedEffect
+        val tenantId = authUser.getIdToken(false).await().claims["tenantId"] as? String ?: uid
+        val registration = firestore.collection("profiles")
+            .whereEqualTo("ownerUid", tenantId)
+            .addSnapshotListener { snapshot, error ->
+                if (error == null) {
+                    chatUsers = snapshot?.documents.orEmpty().map { doc ->
+                        ChatUserItem(
+                            id = doc.id,
+                            username = doc.getString("username").orEmpty(),
+                            fullName = doc.getString("fullName").orEmpty(),
+                            role = doc.getString("role").orEmpty(),
+                            isActive = doc.getBoolean("isActive") == true
+                        )
+                    }.filter { it.isActive }
+                } else {
+                    createError = "تعذر تحميل قائمة المستخدمين: ${error.localizedMessage.orEmpty()}"
+                }
+            }
+        try {
+            awaitCancellation()
+        } finally {
+            registration.remove()
+        }
+    }
 
     DisposableEffect(uid, firestore) {
         if (uid.isBlank()) return@DisposableEffect onDispose { }
@@ -121,7 +158,7 @@ fun ChatScreen(
                 val members = (selectedIds + uid).distinct()
                 val doc = firestore.collection("chat_conversations").document()
                 val finalTitle = if (type == "private") {
-                    profiles.firstOrNull { it.id == selectedIds.firstOrNull() }?.fullName ?: "محادثة خاصة"
+                    chatUsers.firstOrNull { it.id == selectedIds.firstOrNull() }?.fullName ?: "محادثة خاصة"
                 } else title.trim()
                 require(finalTitle.isNotBlank()) { "اكتب اسم المجموعة" }
                 doc.set(
@@ -297,7 +334,7 @@ fun ChatScreen(
         var type by remember { mutableStateOf("private") }
         var title by remember { mutableStateOf("") }
         val selectedIds = remember { mutableStateListOf<String>() }
-        val selectableProfiles = profiles.filter { it.id != uid && it.isActive && it.role != "admin" }
+        val selectableProfiles = chatUsers.filter { it.id != uid && it.role != "admin" }
         AlertDialog(
             onDismissRequest = { if (!busy) showCreateDialog = false },
             title = { Text("إنشاء محادثة جديدة") },
