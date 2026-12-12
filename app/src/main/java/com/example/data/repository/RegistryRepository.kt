@@ -340,6 +340,10 @@ class RegistryRepository(
             else -> throw IllegalArgumentException("يرجى إدخال كلمة المرور للمستخدم الجديد")
         }
 
+        require(role != UserRole.ADMIN || existing != null) {
+            "لا يمكن إنشاء حساب مدير جديد من شاشة الموظفين"
+        }
+        var createdRemotely = false
         val profile = ProfileEntity(
             id = existing?.id ?: SecurityUtils.newUuid(),
             username = cleanUsername,
@@ -387,9 +391,11 @@ class RegistryRepository(
                 },
                 isActive = isActive
             )
+            createdRemotely = true
         }
-        db.profileDao().upsert(profile)
-        markSyncPending("profiles", profile.id)
+        val savedProfile = if (createdRemotely) profile.copy(syncStatus = SyncStatus.SYNCED.dbValue) else profile
+        db.profileDao().upsert(savedProfile)
+        if (!createdRemotely) markSyncPending("profiles", profile.id)
         recordAudit(
             actor = actor,
             action = if (existing == null) "INSERT" else "UPDATE",
@@ -397,7 +403,7 @@ class RegistryRepository(
             recordId = profile.id,
             summary = if (existing == null) "إضافة مستخدم جديد: ${profile.fullName}" else "تعديل بيانات المستخدم: ${profile.fullName}"
         )
-        profile
+        savedProfile
     }
 
     suspend fun deleteNeighborhood(actor: ProfileEntity, id: String) = withContext(Dispatchers.IO) {
