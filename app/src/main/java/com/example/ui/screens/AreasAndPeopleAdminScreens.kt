@@ -601,7 +601,7 @@ fun UsersScreen(
         var isActive by remember { mutableStateOf(editingProfile?.isActive ?: true) }
         var perms by remember { mutableStateOf(initialPerms) }
 
-        val availableRoles = if (actorIsAdmin) UserRole.entries else UserRole.entries.filter { it != UserRole.ADMIN }
+        val availableRoles = UserRole.entries.filter { it != UserRole.ADMIN }
 
         AlertDialog(
             onDismissRequest = { showDialog = false },
@@ -654,7 +654,7 @@ fun UsersScreen(
                     OutlinedTextField(
                         value = password,
                         onValueChange = { password = it },
-                        label = { Text(if (editingProfile == null) "كلمة المرور *" else "تعيين كلمة مرور جديدة (اختياري)") },
+                        label = { Text(if (editingProfile == null) "كلمة المرور (8 أحرف على الأقل) *" else "تعيين كلمة مرور جديدة (اختياري)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("user_dialog_password")
                     )
@@ -730,7 +730,8 @@ fun UsersScreen(
                             onDone = { showDialog = false }
                         )
                     },
-                    enabled = username.isNotBlank() && fullName.isNotBlank() && (editingProfile != null || password.isNotBlank()),
+                    enabled = username.isNotBlank() && fullName.isNotBlank() &&
+                        (editingProfile != null || password.length >= 8),
                     modifier = Modifier.testTag("user_dialog_save_button")
                 ) { Text("حفظ") }
             },
