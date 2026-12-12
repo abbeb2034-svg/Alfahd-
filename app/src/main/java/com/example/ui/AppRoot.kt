@@ -264,10 +264,10 @@ private fun AuthenticatedAppContent(
 
     val user = currentUser
     val appSettings by viewModel.settings.collectAsStateWithLifecycle()
-    LaunchedEffect(user?.id, cloudSyncViewModel) {
+    LaunchedEffect(user?.id, cloudSyncViewModel, metrics.pendingSyncCount) {
         if (user != null && cloudSyncViewModel != null) {
-            // Synchronization is mandatory and does not depend on a user-editable setting
-            // or an email address (employee Firebase custom-token accounts have no email).
+            // Run a cloud round-trip at login and whenever a local write enters the pending queue.
+            // A mutex in CloudSyncViewModel prevents overlapping passes.
             cloudSyncViewModel.syncNow(viewModel.localDb) { message ->
                 viewModel.showMessage(message)
             }
