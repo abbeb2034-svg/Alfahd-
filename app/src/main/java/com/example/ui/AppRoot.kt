@@ -169,14 +169,12 @@ fun AppRoot() {
     val gUser = currentGoogleUser
     LaunchedEffect(gUser?.uid) {
         if (gUser != null) {
-            // Re-enqueue as soon as Google authentication becomes available.
-            // WorkManager waits for connectivity and preserves the local queue while offline.
+            // Re-enqueue a cloud round-trip whenever an authenticated session is restored.
             SyncWorker.scheduleImmediateOnConnect(context)
             SyncWorker.schedulePeriodic(context)
         }
     }
-    // Local Room authentication is the primary entry path. Google/Firebase is optional
-    // and is used only when a network-backed cloud session is available.
+    // Employee accounts authenticate against the online callable backend; no local login fallback.
     val mainViewModel: MainViewModel = viewModel(key = "local_device")
     if (gUser == null) {
         AuthenticatedAppContent(
@@ -262,10 +260,10 @@ private fun AuthenticatedAppContent(
 
     val user = currentUser
     val appSettings by viewModel.settings.collectAsStateWithLifecycle()
-    LaunchedEffect(googleEmail, user?.id, cloudSyncViewModel, appSettings.autoSyncEnabled) {
-        if (!googleEmail.isNullOrBlank() && user != null &&
-            cloudSyncViewModel != null && appSettings.autoSyncEnabled
-        ) {
+    LaunchedEffect(user?.id, cloudSyncViewModel) {
+        if (user != null && cloudSyncViewModel != null) {
+            // Synchronization is mandatory and does not depend on a user-editable setting
+            // or an email address (employee Firebase custom-token accounts have no email).
             cloudSyncViewModel.syncNow(viewModel.localDb) { message ->
                 viewModel.showMessage(message)
             }
