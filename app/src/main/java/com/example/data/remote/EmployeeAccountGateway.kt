@@ -20,6 +20,8 @@ class EmployeeAccountGateway(
         val fullName: String,
         val phone: String,
         val ownerUid: String,
+        val role: String,
+        val isActive: Boolean,
         val permissions: Map<String, Boolean>
     )
 
@@ -29,7 +31,9 @@ class EmployeeAccountGateway(
         fullName: String,
         phone: String,
         password: String,
-        permissions: Map<String, Boolean>
+        permissions: Map<String, Boolean>,
+        role: String = "employee",
+        isActive: Boolean = true
     ): Map<String, Any?> {
         require(requestedUid.matches(Regex("[a-zA-Z0-9_-]{20,128}"))) {
             "معرّف الموظف غير صالح"
@@ -40,7 +44,9 @@ class EmployeeAccountGateway(
             "fullName" to fullName,
             "phone" to phone,
             "password" to password,
-            "permissions" to permissions
+            "permissions" to permissions,
+            "role" to role,
+            "isActive" to isActive
         )
         val result = functions.getHttpsCallable("createEmployeeAccount").call(payload).await()
         @Suppress("UNCHECKED_CAST")
@@ -72,6 +78,8 @@ class EmployeeAccountGateway(
             fullName = profile["fullName"] as? String ?: "",
             phone = profile["phone"] as? String ?: "",
             ownerUid = profile["ownerUid"] as? String ?: "",
+            role = profile["role"] as? String ?: "employee",
+            isActive = profile["isActive"] as? Boolean ?: true,
             permissions = permissions
         )
     }
