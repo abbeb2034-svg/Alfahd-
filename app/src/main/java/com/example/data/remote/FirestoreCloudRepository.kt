@@ -138,7 +138,8 @@ class FirestoreCloudRepository(
                 snapshot.documents.asSequence()
                     .filter {
                         it.getString("ownerUid") == tenantId &&
-                            it.getString("deviceId") != deviceId
+                            it.getString("deviceId") != deviceId &&
+                            it.getString("syncStatus") == SyncStatus.SYNCED.dbValue
                     }
                     .mapNotNull { timestamp ->
                         timestamp.getTimestamp("updatedAt")?.let {
@@ -1059,12 +1060,28 @@ class FirestoreCloudRepository(
         var synced = 0
         var failed = 0
 
+        suspend fun markEntitySynced(table: String, recordId: String) {
+            val metadata = localDb.syncMetadataDao().find(table, recordId) ?: return
+            val syncedMetadata = metadata.copy(
+                syncStatus = SyncStatus.SYNCED.dbValue,
+                serverSyncedAt = System.currentTimeMillis(),
+                lastError = null
+            )
+            // Publish the successful server acknowledgement before updating the local queue.
+            upsertSyncMetadata(syncedMetadata)
+            localDb.syncMetadataDao().upsert(syncedMetadata)
+        }
+
+        // Only upload records changed on this device. Re-uploading every cached row can
+        // overwrite a newer server record with stale data from another phone.
         // 1. profiles (Admin only for full directory)
         if (isAdmin) {
             for (prof in localDb.profileDao().getAllOnce()) {
-                if (prof.id == user.uid) continue
+                if (prof.id == user.uid || prof.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     upsertProfile(prof, prof.email)
+                    localDb.profileDao().upsert(prof.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                    markEntitySynced(COL_PROFILES, prof.id)
                     synced++
                 } catch (_: Exception) {
                     failed++
@@ -1075,8 +1092,11 @@ class FirestoreCloudRepository(
         // 2. neighborhoods
         if (canManageAreas) {
             for (n in localDb.neighborhoodDao().getAllRaw()) {
+                if (n.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     upsertNeighborhood(n)
+                    localDb.neighborhoodDao().upsert(n.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                    markEntitySynced(COL_NEIGHBORHOODS, n.id)
                     synced++
                 } catch (_: Exception) {
                     failed++
@@ -1085,8 +1105,11 @@ class FirestoreCloudRepository(
 
             // 3. residential_squares (depends on neighborhoods)
             for (s in localDb.residentialSquareDao().getAllRaw()) {
+                if (s.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     upsertSquare(s)
+                    localDb.residentialSquareDao().upsert(s.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                    markEntitySynced(COL_RESIDENTIAL_SQUARES, s.id)
                     synced++
                 } catch (_: Exception) {
                     failed++
@@ -1095,8 +1118,13 @@ class FirestoreCloudRepository(
 
             // 4. representatives (depends on neighborhoods)
             for (rep in localDb.representativeHistoryDao().getAllRaw()) {
+                if (rep.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     upsertRepresentativeHistory(rep)
+                    localDb.representativeHistoryDao().upsertAll(
+                        listOf(rep.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                    )
+                    markEntitySynced(COL_REPRESENTATIVES, rep.id)
                     synced++
                 } catch (_: Exception) {
                     failed++
@@ -1117,10 +1145,13 @@ class FirestoreCloudRepository(
         // 5. people (depends on neighborhoods + residential_squares)
         if (canAddCitizen || canEditCitizen) {
             for (p in localDb.personDao().getAllRaw()) {
+                if (p.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     val existsCloud = docExistsInScope(COL_PEOPLE, p.id, tenantId)
                     if ((!existsCloud && canAddCitizen) || (existsCloud && canEditCitizen)) {
                         upsertCitizen(p)
+                        localDb.personDao().upsert(p.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                        markEntitySynced(COL_PEOPLE, p.id)
                         synced++
                     }
                 } catch (_: Exception) {
@@ -1130,10 +1161,13 @@ class FirestoreCloudRepository(
 
             // 6. identity_documents (depends on people; updates reserved for Admin)
             for (doc in localDb.identityDocumentDao().getAllRaw()) {
+                if (doc.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     val existsCloud = docExistsInScope(COL_IDENTITY_DOCUMENTS, doc.id, tenantId)
                     if ((!existsCloud && canAddCitizen) || (existsCloud && isAdmin)) {
                         upsertIdentityDocument(doc)
+                        localDb.identityDocumentDao().upsert(doc.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                        markEntitySynced(COL_IDENTITY_DOCUMENTS, doc.id)
                         synced++
                     }
                 } catch (_: Exception) {
@@ -1160,6 +1194,7 @@ class FirestoreCloudRepository(
                     if ((!existsCloud && canAddCitizen) || (existsCloud && canEditCitizen) || isAdmin) {
                         upsertCitizenCard(card)
                         localDb.citizenCardDao().upsert(card.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                        markEntitySynced(COL_CITIZEN_CARDS, card.id)
                         synced++
                     }
                 } catch (_: Exception) {
@@ -1176,8 +1211,11 @@ class FirestoreCloudRepository(
         // 7-9. aid_programs, aid_beneficiaries, aid_distributions
         if (canManageAid) {
             for (prog in localDb.aidDao().getAllProgramsRaw()) {
+                if (prog.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     upsertAidProgram(prog)
+                    localDb.aidDao().upsertProgram(prog.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                    markEntitySynced(COL_AID_PROGRAMS, prog.id)
                     synced++
                 } catch (_: Exception) {
                     failed++
@@ -1185,8 +1223,13 @@ class FirestoreCloudRepository(
             }
 
             for (ben in localDb.aidDao().getAllBeneficiariesRaw()) {
+                if (ben.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     upsertAidBeneficiary(ben)
+                    localDb.aidDao().upsertBeneficiaries(
+                        listOf(ben.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                    )
+                    markEntitySynced(COL_AID_BENEFICIARIES, ben.id)
                     synced++
                 } catch (_: Exception) {
                     failed++
@@ -1194,8 +1237,13 @@ class FirestoreCloudRepository(
             }
 
             for (dist in localDb.aidDao().getAllDistributionsRaw()) {
+                if (dist.syncStatus == SyncStatus.SYNCED.dbValue) continue
                 try {
                     upsertAidDistribution(dist)
+                    localDb.aidDao().upsertDistributions(
+                        listOf(dist.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                    )
+                    markEntitySynced(COL_AID_DISTRIBUTIONS, dist.id)
                     synced++
                 } catch (_: Exception) {
                     failed++
@@ -1205,14 +1253,18 @@ class FirestoreCloudRepository(
 
         // 10. app_settings (Admin only)
         if (isAdmin) {
-            localDb.appSettingsDao().getSettingsOnce()?.let { s ->
-                try {
-                    upsertSettings(s)
-                    synced++
-                } catch (_: Exception) {
-                    failed++
+            localDb.appSettingsDao().getSettingsOnce()
+                ?.takeIf { it.syncStatus != SyncStatus.SYNCED.dbValue }
+                ?.let { s ->
+                    try {
+                        upsertSettings(s)
+                        localDb.appSettingsDao().upsert(s.copy(syncStatus = SyncStatus.SYNCED.dbValue))
+                        markEntitySynced(COL_APP_SETTINGS, s.id)
+                        synced++
+                    } catch (_: Exception) {
+                        failed++
+                    }
                 }
-            }
         }
 
         // 11. audit_logs (append-only)
@@ -1230,15 +1282,8 @@ class FirestoreCloudRepository(
         // uploaded in this pass. Only the successful upload path for that specific entity
         // may transition its sync metadata to SYNCED; otherwise keep it pending for retry.
 
-        // 12. sync_metadata
-        for (meta in localDb.syncMetadataDao().getAllRaw()) {
-            try {
-                upsertSyncMetadata(meta)
-                synced++
-            } catch (_: Exception) {
-                failed++
-            }
-        }
+        // Sync metadata is published as SYNCED only after its corresponding record
+        // has been acknowledged by Firestore in markEntitySynced().
 
         SyncSummary(
             synced = synced,
