@@ -99,7 +99,7 @@ fun LoginScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "منظومة إدارة السكان والحارات والمساعدات (دون إنترنت + مزامنة)",
+                        text = "منظومة إدارة السكان والحارات والمساعدات عبر الإنترنت والمزامنة المباشرة",
                         style = MaterialTheme.typography.bodySmall,
                         color = GoldContainer
                     )
