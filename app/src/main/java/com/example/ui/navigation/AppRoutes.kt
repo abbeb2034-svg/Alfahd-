@@ -30,3 +30,5 @@ import kotlinx.serialization.Serializable
 @Serializable data object CardLookupRoute
 
 @Serializable data class AidDeliveryRoute(val programId: String)
+
+@Serializable data object ChatRoute
