@@ -4,7 +4,6 @@ import android.app.Application
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import androidx.room.withTransaction
 import com.example.data.local.*
 import com.example.data.repository.RegistryRepository
 import com.example.data.sync.SyncWorker
@@ -16,8 +15,6 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import com.google.firebase.functions.FirebaseFunctions
-import kotlinx.coroutines.tasks.await
 
 data class DashboardMetrics(
     val totalPeople: Int = 0,
@@ -170,45 +167,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 refreshCitizensPage(reset = true)
             } catch (e: Exception) {
                 _loginError.value = e.message ?: "تعذر الدخول كمدير النظام"
-            } finally {
-                _isBusy.value = false
-            }
-        }
-    }
-
-    fun resetRegistryData() {
-        val actor = _currentUser.value ?: return
-        if (UserRole.fromDb(actor.role) != UserRole.ADMIN) {
-            showMessage("تصفير السجل متاح لمدير الجهة فقط")
-            return
-        }
-        viewModelScope.launch {
-            _isBusy.value = true
-            try {
-                // The server is authoritative. Never clear the device if the cloud reset fails.
-                val response = FirebaseFunctions.getInstance("us-central1")
-                    .getHttpsCallable("resetTenantRegistryData")
-                    .call(emptyMap<String, Any>())
-                    .await()
-                db.withTransaction {
-                    db.aidDao().clearAllDistributions()
-                    db.aidDao().clearAllBeneficiaries()
-                    db.citizenCardDao().clearAll()
-                    db.identityDocumentDao().clearAll()
-                    db.personDao().clearAll()
-                    db.representativeHistoryDao().clearAll()
-                    db.residentialSquareDao().clearAll()
-                    db.neighborhoodDao().clearAll()
-                    db.syncMetadataDao().clearAll()
-                }
-                _pagedCitizens.value = emptyList()
-                _currentPage.value = 0
-                _hasMorePages.value = false
-                val deleted = (response.data as? Map<*, *>)?.get("deleted") as? Map<*, *>
-                val total = deleted?.values?.sumOf { (it as? Number)?.toInt() ?: 0 } ?: 0
-                _snackbarMessage.value = "تم تصفير بيانات المواطنين والحارات والمربعات والملفات المرتبطة بها من الخادم والجهاز. عدد السجلات المحذوفة: $total. تم الاحتفاظ بالمستخدمين والإعدادات وبرامج المساعدات."
-            } catch (error: Exception) {
-                _snackbarMessage.value = error.message ?: "تعذر تصفير البيانات من الخادم؛ لم يتم حذف بيانات الجهاز"
             } finally {
                 _isBusy.value = false
             }
