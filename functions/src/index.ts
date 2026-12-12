@@ -35,6 +35,29 @@ function requireBootstrapAdmin(request: { auth?: { uid: string; token: Record<st
   return caller.uid;
 }
 
+type TenantManager = { managerUid: string; tenantId: string; canDelegateUserManagement: boolean };
+
+async function requireTenantManager(request: { auth?: { uid: string; token: Record<string, unknown> } | null }): Promise<TenantManager> {
+  const caller = request.auth;
+  if (!caller) throw new HttpsError("unauthenticated", "يجب تسجيل الدخول أولاً");
+
+  const isBootstrap = caller.token.email === BOOTSTRAP_ADMIN_EMAIL && caller.token.email_verified === true;
+  const claimTenant = caller.token.tenantId;
+  const tenantId = isBootstrap
+    ? caller.uid
+    : (typeof claimTenant === "string" && claimTenant.length > 0 ? claimTenant : caller.uid);
+
+  const profile = await db.collection("profiles").doc(caller.uid).get();
+  const role = profile.get("role");
+  const active = profile.get("isActive") === true;
+  const canManageUsers = profile.get("canManageUsers") === true;
+  const isManager = isBootstrap || (active && profile.get("ownerUid") === tenantId &&
+    (role === "admin" || canManageUsers));
+  if (!isManager) throw new HttpsError("permission-denied", "لا تملك صلاحية إنشاء حسابات المستخدمين أو إدارتها");
+
+  return { managerUid: caller.uid, tenantId, canDelegateUserManagement: isBootstrap || role === "admin" || canManageUsers };
+}
+
 function cleanText(value: unknown, field: string, max: number): string {
   if (typeof value !== "string") throw new HttpsError("invalid-argument", field + " غير صالح");
   const result = value.trim();
@@ -43,10 +66,13 @@ function cleanText(value: unknown, field: string, max: number): string {
 }
 
 export const createEmployeeAccount = onCall({ region: REGION }, async (request) => {
-  const managerUid = requireBootstrapAdmin(request);
+  const { managerUid, tenantId, canDelegateUserManagement } = await requireTenantManager(request);
   const username = normalizedUsername(request.data?.username);
   const fullName = cleanText(request.data?.fullName, "الاسم الكامل", 150);
   const phone = typeof request.data?.phone === "string" ? request.data.phone.trim().slice(0, 40) : "";
+  const requestedRole = request.data?.role;
+  const role = requestedRole === "aqil" || requestedRole === "representative" ? requestedRole : "employee";
+  const active = request.data?.isActive !== false;
   const password = request.data?.password;
   if (typeof password !== "string" || password.length < 8 || password.length > 128) {
     throw new HttpsError("invalid-argument", "كلمة مرور الموظف يجب ألا تقل عن 8 أحرف");
@@ -61,8 +87,8 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
     canExport: permissions.canExport === true,
     canManageAid: permissions.canManageAid === true,
     canManageAreas: permissions.canManageAreas === true,
-    canManageUsers: false,
-    canBackupRestore: false
+    canManageUsers: canDelegateUserManagement && permissions.canManageUsers === true,
+    canBackupRestore: permissions.canBackupRestore === true && canDelegateUserManagement
   };
 
   const requestedUid = request.data?.requestedUid;
@@ -79,7 +105,7 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
   const profileRef = db.collection("profiles").doc(uid);
   const credentialRef = db.collection("employee_credentials").doc(uid);
 
-  await auth.createUser({ uid, displayName: fullName, disabled: false });
+  await auth.createUser({ uid, displayName: fullName, disabled: !active });
   try {
     const batch = db.batch();
     batch.create(usernameRef, {
@@ -89,13 +115,14 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
       createdAt: FieldValue.serverTimestamp()
     });
     batch.create(profileRef, {
-      ownerUid: managerUid,
+      ownerUid: tenantId,
+      createdBy: managerUid,
       username,
       fullName,
       email: "",
       phone,
-      role: "employee",
-      isActive: true,
+      role,
+      isActive: active,
       ...allowed,
       createdAt: FieldValue.serverTimestamp(),
       updatedAt: FieldValue.serverTimestamp()
@@ -117,15 +144,15 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
 });
 
 export const setEmployeeAccountActive = onCall({ region: REGION }, async (request) => {
-  const managerUid = requireBootstrapAdmin(request);
+  const { tenantId } = await requireTenantManager(request);
   const uid = cleanText(request.data?.uid, "معرّف الموظف", 128);
   const active = request.data?.active;
   if (typeof active !== "boolean") throw new HttpsError("invalid-argument", "حالة الحساب غير صالحة");
 
   const profileRef = db.collection("profiles").doc(uid);
   const profile = await profileRef.get();
-  if (!profile.exists || profile.get("ownerUid") !== managerUid || profile.get("role") !== "employee") {
-    throw new HttpsError("not-found", "حساب الموظف غير موجود ضمن مؤسستك");
+  if (!profile.exists || profile.get("ownerUid") !== tenantId || uid === request.auth?.uid) {
+    throw new HttpsError("not-found", "حساب المستخدم غير موجود ضمن مؤسستك");
   }
 
   // Auth is changed first so partial failures fail closed rather than leaving access open.
