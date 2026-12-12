@@ -75,20 +75,19 @@ jobs:
       - name: Install Firestore rules test dependencies
         run: npm install --no-save --package-lock=false @firebase/rules-unit-testing firebase
 
-      # Only Firestore is needed by firestore.test.js. Keep Android unit tests
-      # outside emulators:exec so the emulator is shut down immediately after
-      # the rules suite, instead of remaining alive during Gradle execution.
+      # Shut down Firestore emulator before running Android unit tests.
       - name: Run Firestore security and sync tests on emulator
         timeout-minutes: 12
         run: firebase emulators:exec --non-interactive --project demo-no-project --only firestore "node --test --test-reporter=spec firestore.test.js"
 
+      # Plain console output and stack traces make stalled/failing CI runs diagnosable.
       - name: Run Android unit tests
         timeout-minutes: 12
-        run: gradle testDebugUnitTest --no-daemon
+        run: gradle testDebugUnitTest --no-daemon --console=plain --stacktrace
 
       - name: Build Debug APK
         timeout-minutes: 15
-        run: gradle assembleDebug --no-daemon
+        run: gradle assembleDebug --no-daemon --console=plain --stacktrace
 
       - name: Verify APK output
         run: |
@@ -114,7 +113,5 @@ jobs:
           else
             gh release create latest-apk sijil-alfahd-debug.apk \
               --title "سجل الفهد - أحدث نسخة APK" \
-              --notes "نسخة Android Debug تجريبية مبنية تلقائياً من المشروع."
+              --notes "نسخة Android Debug مبنية تلقائياً من المشروع."
           fi
-
-# Rebuild after Firebase Android OAuth configuration update.
