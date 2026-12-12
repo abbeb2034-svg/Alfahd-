@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import com.example.data.local.*
 import com.example.data.remote.FirestoreCloudRepository
 import com.example.data.remote.EmployeeAccountGateway
+import com.example.data.sync.SyncWorker
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.FirebaseNetworkException
@@ -169,77 +170,71 @@ class RegistryRepository(
     suspend fun authenticate(usernameOrEmail: String, password: String): ProfileEntity =
         withContext(Dispatchers.IO) {
             val cleanUser = usernameOrEmail.trim()
-            // Online employee login is authoritative. Invalid credentials or disabled accounts
-            // never fall back to a stale local password cache.
-            val isBootstrapAdminLogin =
-                cleanUser.equals(FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) ||
-                cleanUser.equals("abbeb34", ignoreCase = true) ||
-                cleanUser.equals("admin", ignoreCase = true)
-            val firebaseConfigured = runCatching { FirebaseApp.getApps(context).isNotEmpty() }.getOrDefault(false)
-            // The bootstrap administrator is authenticated against the protected local admin
-            // profile (or the verified Google admin flow), never through employee credentials.
-            if (firebaseConfigured && !isBootstrapAdminLogin) {
-            try {
-                val session = EmployeeAccountGateway().login(cleanUser, password)
-                val permissions = UserPermissions(
-                    canAddCitizen = session.permissions["canAddCitizen"] == true,
-                    canEditCitizen = session.permissions["canEditCitizen"] == true,
-                    canDeleteCitizen = session.permissions["canDeleteCitizen"] == true,
-                    canViewReports = session.permissions["canViewReports"] == true,
-                    canExport = session.permissions["canExport"] == true,
-                    canManageAid = session.permissions["canManageAid"] == true,
-                    canManageAreas = session.permissions["canManageAreas"] == true,
-                    canManageUsers = false,
-                    canBackupRestore = false
-                )
-                val existingLocal = db.profileDao().findByUsername(session.username)
-                val cloudProfile = ProfileEntity(
-                    id = session.uid,
-                    username = session.username,
-                    fullName = session.fullName,
-                    phone = session.phone,
-                    role = UserRole.EMPLOYEE.dbValue,
-                    passwordHash = SecurityUtils.hashPassword(password),
-                    permissionsJson = json.encodeToString(permissions),
-                    isActive = true,
-                    lastLoginAt = System.currentTimeMillis(),
-                    createdBy = existingLocal?.createdBy,
-                    createdAt = existingLocal?.createdAt ?: System.currentTimeMillis(),
-                    updatedAt = System.currentTimeMillis(),
-                    syncStatus = SyncStatus.SYNCED.dbValue,
-                    syncVersion = (existingLocal?.syncVersion ?: 0L) + 1L
-                )
-                db.profileDao().upsert(cloudProfile)
-                recordAudit(cloudProfile, "LOGIN", "profiles", cloudProfile.id,
-                    "تسجيل دخول الموظف " + cloudProfile.fullName + " عبر الحساب السحابي")
-                return@withContext cloudProfile
-            } catch (error: FirebaseFunctionsException) {
-                if (error.code != FirebaseFunctionsException.Code.UNAVAILABLE &&
-                    error.code != FirebaseFunctionsException.Code.DEADLINE_EXCEEDED) throw error
-            } catch (_: FirebaseNetworkException) {
-                // Genuine network outage: allow an already-cached employee to work offline.
-            }
+            val firebaseConfigured = runCatching {
+                FirebaseApp.getApps(context).isNotEmpty()
+            }.getOrDefault(false)
+            if (!firebaseConfigured) {
+                throw IllegalStateException("خدمة الاتصال غير مهيأة. تعذر الاتصال بالخادم؛ يرجى المحاولة لاحقاً")
             }
 
-            val profile = db.profileDao().findByUsername(cleanUser)
-                ?: db.profileDao().findByEmail(cleanUser)
-                ?: throw IllegalArgumentException("لا يوجد حساب محلي محفوظ لهذا الموظف؛ اتصل بالإنترنت لتسجيل الدخول أول مرة")
-            if (!profile.isActive) {
-                throw IllegalStateException("هذا الحساب معطّل. يرجى مراجعة المدير")
+            val isBootstrapAdminLogin =
+                cleanUser.equals(FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true) ||
+                    cleanUser.equals("abbeb34", ignoreCase = true) ||
+                    cleanUser.equals("admin", ignoreCase = true)
+
+            if (isBootstrapAdminLogin) {
+                val cloudUser = FirebaseAuth.getInstance().currentUser
+                if (cloudUser == null || !cloudUser.isEmailVerified ||
+                    !cloudUser.email.equals(FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)
+                ) {
+                    throw SecurityException("يجب تسجيل دخول المدير عبر زر Google الموثق قبل المتابعة")
+                }
+                return@withContext loginAsVerifiedCloudAdmin(
+                    cloudUser.email ?: FirestoreCloudRepository.BOOTSTRAP_ADMIN_EMAIL,
+                    cloudUser.displayName ?: "مدير النظام"
+                )
             }
-            if (!SecurityUtils.verifyPassword(password, profile.passwordHash)) {
-                throw IllegalArgumentException("اسم المستخدم أو كلمة المرور غير صحيحة")
-            }
-            val updated = profile.copy(lastLoginAt = System.currentTimeMillis())
-            db.profileDao().upsert(updated)
-            recordAudit(
-                actor = updated,
-                action = "LOGIN",
-                table = "profiles",
-                recordId = updated.id,
-                summary = "تسجيل دخول المستخدم " + updated.fullName + " (" + updated.username + ") دون اتصال"
+
+            // Employee credentials are verified by the trusted online backend only.
+            // No cached/local password fallback is permitted in online-only mode.
+            val session = EmployeeAccountGateway().login(cleanUser, password)
+            val permissions = UserPermissions(
+                canAddCitizen = session.permissions["canAddCitizen"] == true,
+                canEditCitizen = session.permissions["canEditCitizen"] == true,
+                canDeleteCitizen = session.permissions["canDeleteCitizen"] == true,
+                canViewReports = session.permissions["canViewReports"] == true,
+                canExport = session.permissions["canExport"] == true,
+                canManageAid = session.permissions["canManageAid"] == true,
+                canManageAreas = session.permissions["canManageAreas"] == true,
+                canManageUsers = false,
+                canBackupRestore = false
             )
-            updated
+            val existingLocal = db.profileDao().findByUsername(session.username)
+            val cloudProfile = ProfileEntity(
+                id = session.uid,
+                username = session.username,
+                fullName = session.fullName,
+                phone = session.phone,
+                role = UserRole.EMPLOYEE.dbValue,
+                passwordHash = SecurityUtils.hashPassword(SecurityUtils.newUuid()),
+                permissionsJson = json.encodeToString(permissions),
+                isActive = true,
+                lastLoginAt = System.currentTimeMillis(),
+                createdBy = existingLocal?.createdBy,
+                createdAt = existingLocal?.createdAt ?: System.currentTimeMillis(),
+                updatedAt = System.currentTimeMillis(),
+                syncStatus = SyncStatus.SYNCED.dbValue,
+                syncVersion = (existingLocal?.syncVersion ?: 0L) + 1L
+            )
+            db.profileDao().upsert(cloudProfile)
+            recordAudit(
+                cloudProfile,
+                "LOGIN",
+                "profiles",
+                cloudProfile.id,
+                "تسجيل دخول الموظف " + cloudProfile.fullName + " عبر الخادم"
+            )
+            cloudProfile
         }
 
     suspend fun loginAsVerifiedCloudAdmin(email: String, displayName: String): ProfileEntity =
@@ -1209,6 +1204,9 @@ class RegistryRepository(
             serverSyncedAt = existing?.serverSyncedAt
         )
         db.syncMetadataDao().upsert(item)
+        // Queue a network-constrained cloud round-trip immediately after every local mutation.
+        // The app UI itself is blocked whenever validated internet is unavailable.
+        SyncWorker.scheduleImmediateOnConnect(context)
     }
 
     // Real Supabase PostgREST & Storage Synchronization
