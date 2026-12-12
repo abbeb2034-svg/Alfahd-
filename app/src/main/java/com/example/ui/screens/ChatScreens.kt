@@ -159,6 +159,17 @@ fun ChatScreen(
                     ?: error("يجب تسجيل الدخول أولاً")
                 val resolvedTenantId = user.getIdToken(false).await().claims["tenantId"] as? String ?: uid
                 val members = (selectedIds + uid).distinct()
+                if (type == "private") {
+                    val existing = conversations.firstOrNull {
+                        it.type == "private" && it.members.toSet() == members.toSet()
+                    }
+                    if (existing != null) {
+                        selectedConversation = existing
+                        messages = emptyList()
+                        showCreateDialog = false
+                        return@launch
+                    }
+                }
                 val doc = firestore.collection("chat_conversations").document()
                 val finalTitle = if (type == "private") {
                     chatUsers.firstOrNull { it.id == selectedIds.firstOrNull() }?.fullName ?: "محادثة خاصة"
@@ -226,10 +237,16 @@ fun ChatScreen(
         }
     }
 
+    val selectedTitle = selectedConversation?.let { conversation ->
+        if (conversation.type == "private") {
+            chatUsers.firstOrNull { it.id in conversation.members && it.id != uid }?.fullName ?: conversation.title
+        } else conversation.title
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(selectedConversation?.title ?: "المحادثات") },
+                title = { Text(selectedTitle ?: "المحادثات") },
                 navigationIcon = {
                     if (selectedConversation != null) {
                         IconButton(onClick = { selectedConversation = null; messages = emptyList() }) {
@@ -295,7 +312,10 @@ fun ChatScreen(
                             ) {
                                 Column(Modifier.padding(14.dp)) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Text(conversation.title, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
+                                        val conversationTitle = if (conversation.type == "private") {
+                                        chatUsers.firstOrNull { it.id in conversation.members && it.id != uid }?.fullName ?: conversation.title
+                                    } else conversation.title
+                                    Text(conversationTitle, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
                                         AssistChip(onClick = {}, label = { Text(if (conversation.type == "group") "مجموعة" else "خاص") })
                                     }
                                     Text(conversation.lastMessage.ifBlank { "ابدأ المحادثة" }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
