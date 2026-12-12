@@ -52,14 +52,14 @@ class SijilAlFahdComprehensiveTest {
     @Test
     fun `cached credentials cannot authenticate without a verified online session`() = runBlocking {
         try {
-            adminActor()
+            repo.authenticate("abbeb34", "Aa0012365400")
             fail("Local bootstrap credentials must not grant access")
         } catch (_: Exception) {
             // Online-only policy: local seeded credentials are not an authentication path.
         }
 
         try {
-            employeeActor()
+            repo.authenticate("emp1", "Emp@123")
             fail("Cached employee credentials must not grant access")
         } catch (_: Exception) {
             // Employee credentials must be verified by the online callable backend.
@@ -68,8 +68,8 @@ class SijilAlFahdComprehensiveTest {
 
     @Test
     fun `employee can add citizen but cannot edit or delete existing citizens`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
-        val emp = repo.authenticate("emp1", "Emp@123")
+        val admin = adminActor()
+        val emp = employeeActor()
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
 
@@ -113,7 +113,7 @@ class SijilAlFahdComprehensiveTest {
 
     @Test
     fun `duplicate national id is prevented`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
+        val admin = adminActor()
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
 
@@ -155,7 +155,7 @@ class SijilAlFahdComprehensiveTest {
 
     @Test
     fun `changing representative preserves historical assignment`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
+        val admin = adminActor()
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
 
@@ -173,7 +173,7 @@ class SijilAlFahdComprehensiveTest {
 
     @Test
     fun `aid distribution prevents accidental duplicate receipt`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
+        val admin = adminActor()
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
 
@@ -212,7 +212,7 @@ class SijilAlFahdComprehensiveTest {
 
     @Test
     fun `export pdf multi-page, xlsx with Print Titles, id card, form, and backup zip`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
+        val admin = adminActor()
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
         val settings = db.appSettingsDao().getSettingsOnce()
@@ -394,7 +394,7 @@ class SijilAlFahdComprehensiveTest {
 
     @Test
     fun `excel importer parses xlsx with custom header row selection, column mapping, and imports citizens`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
+        val admin = adminActor()
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
 
@@ -457,7 +457,7 @@ class SijilAlFahdComprehensiveTest {
 
     @Test
     fun `excel importer handles serial dates, scientific notation, bidirectional mapping, and updates existing citizens`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
+        val admin = adminActor()
         val neigh = db.neighborhoodDao().getAllActiveOnce().first()
         val sq = db.residentialSquareDao().getAllActiveOnce().first { it.neighborhoodId == neigh.id }
 
