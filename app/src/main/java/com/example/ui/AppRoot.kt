@@ -82,6 +82,35 @@ private fun RequiredInternetScreen() {
     }
 }
 
+@Composable
+private fun RequiredCloudServiceScreen() {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Column(
+            modifier = Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
+        ) {
+            Icon(
+                imageVector = Icons.Filled.CloudOff,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.error,
+                modifier = Modifier.size(52.dp)
+            )
+            Spacer(Modifier.height(16.dp))
+            Text(text = "تعذر تهيئة الاتصال بالخادم", style = MaterialTheme.typography.headlineSmall)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "لا يمكن تشغيل سجل الفهد في الوضع المحلي. يلزم الاتصال بخدمات التطبيق السحابية.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
 private data class TopLevelNavTab(
     val label: String,
     val icon: ImageVector,
@@ -91,8 +120,7 @@ private data class TopLevelNavTab(
 
 @Composable
 fun AppRoot() {
-    // Firebase is optional: installations built without google-services.json must still
-    // start and use the local Room database instead of crashing during composition.
+    // A cloud-authenticated session is mandatory; local-only mode is intentionally disabled.
     val context = LocalContext.current
     val connectivityManager = remember(context) {
         context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -129,7 +157,11 @@ fun AppRoot() {
             FirebaseAuth.getInstance(app)
         }
     }
-    val authState = remember(auth) { auth?.authStateFlow() ?: flowOf(null) }
+    if (auth == null) {
+        RequiredCloudServiceScreen()
+        return
+    }
+    val authState = remember(auth) { auth.authStateFlow() }
     val currentGoogleUser by authState.collectAsStateWithLifecycle(
         initialValue = auth?.currentUser
     )
@@ -157,18 +189,8 @@ fun AppRoot() {
         return
     }
 
-    // A Google user can only exist when FirebaseAuth was initialized. Keep a
-    // defensive local-only fallback so a missing Firebase instance never crashes startup.
-    val firebaseAuth = auth ?: run {
-        AuthenticatedAppContent(
-            viewModel = mainViewModel,
-            cloudSyncViewModel = null,
-            googleEmail = null,
-            googleDisplayName = null,
-            isGoogleEmailVerified = false
-        )
-        return
-    }
+    // Firebase is required for every authenticated session.
+    val firebaseAuth = auth
     val uid = gUser.uid
     val googleEmail = gUser.email
     key(uid) {
@@ -271,7 +293,7 @@ private fun AuthenticatedAppContent(
     val performCloudSync = {
         val cloudSync = cloudSyncViewModel
         if (cloudSync == null) {
-            viewModel.showMessage("أنت تعمل محلياً؛ ستتم المزامنة عند توفر جلسة اتصال سحابية")
+            viewModel.showMessage("تعذر الاتصال بالخادم؛ يرجى إعادة تسجيل الدخول عبر الإنترنت")
         } else {
             cloudSync.syncNow(viewModel.localDb) { msg -> viewModel.showMessage(msg) }
         }
