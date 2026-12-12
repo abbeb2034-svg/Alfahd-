@@ -131,7 +131,7 @@ class SijilAlFahdComprehensiveTest {
             ),
             documents = emptyList()
         )
-        assertEquals("موظف السجل الميداني", created.createdByName)
+        assertEquals(emp.fullName, created.createdByName)
 
         // Employee blocked from updating
         try {
