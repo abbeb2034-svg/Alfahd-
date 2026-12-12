@@ -52,6 +52,7 @@ class FirestoreCloudRepository(
         const val COL_APP_SETTINGS = "app_settings"
         const val COL_AUDIT_LOGS = "audit_logs"
         const val COL_SYNC_METADATA = "sync_metadata"
+        const val COL_TENANT_REGISTRY_STATE = "tenant_registry_state"
     }
 
     private fun requireUserId(): String {
@@ -131,6 +132,48 @@ class FirestoreCloudRepository(
      * Emits the latest server timestamp written by another device in this tenant.
      * A Firestore listener makes remote edits visible without waiting for the periodic worker.
      */
+    fun observeTenantResetTimestamp(): Flow<Long> = flow {
+        val tenantId = requireTenantId()
+        emitAll(
+            db.collection(COL_TENANT_REGISTRY_STATE).document(tenantId).snapshots()
+                .map { snapshot -> snapshot.getTimestamp("resetAt")?.toDate()?.time ?: 0L }
+        )
+    }
+
+    private suspend fun applyRemoteRegistryReset(localDb: AppDatabase) {
+        val tenantId = requireTenantId()
+        val state = db.collection(COL_TENANT_REGISTRY_STATE).document(tenantId).get().await()
+        val resetAt = state.getTimestamp("resetAt")?.toDate()?.time ?: return
+        val marker = localDb.syncMetadataDao().find("__tenant_reset__", tenantId)
+        if (resetAt <= (marker?.serverSyncedAt ?: 0L)) return
+
+        localDb.withTransaction {
+            val sql = localDb.openHelper.writableDatabase
+            listOf(
+                "citizen_cards",
+                "identity_documents",
+                "aid_distributions",
+                "aid_beneficiaries",
+                "people",
+                "representatives",
+                "residential_squares",
+                "neighborhoods"
+            ).forEach { table -> sql.execSQL("DELETE FROM $table") }
+            sql.execSQL("DELETE FROM sync_metadata WHERE entityTable != '__tenant_reset__'")
+            localDb.syncMetadataDao().upsert(
+                SyncMetadataEntity(
+                    id = "tenant-reset-$tenantId",
+                    deviceId = "",
+                    entityTable = "__tenant_reset__",
+                    recordId = tenantId,
+                    syncStatus = SyncStatus.SYNCED.dbValue,
+                    localUpdatedAt = resetAt,
+                    serverSyncedAt = resetAt
+                )
+            )
+        }
+    }
+
     fun observeRemoteDeviceChanges(deviceId: String): Flow<Long> = flow {
         val tenantId = requireTenantId()
         emitAll(
@@ -1014,6 +1057,7 @@ class FirestoreCloudRepository(
      */
     suspend fun pullRemoteChanges(localDb: AppDatabase): Int = withContext(Dispatchers.IO) {
         val user = auth.currentUser ?: return@withContext 0
+        applyRemoteRegistryReset(localDb)
         ensureUserProfile(user.displayName ?: "مستخدم سجل الفهد", user.email ?: "")
         val tenantId = requireTenantId()
         val profileSnap = db.collection(COL_PROFILES).document(user.uid).get().await()
