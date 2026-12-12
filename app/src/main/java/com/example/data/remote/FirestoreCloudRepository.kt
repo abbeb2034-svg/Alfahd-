@@ -1146,6 +1146,11 @@ class FirestoreCloudRepository(
 
         var synced = 0
         var failed = 0
+        try {
+            synced += pullTenantProfiles(localDb, tenantId, user.uid)
+        } catch (_: Exception) {
+            failed++
+        }
 
         suspend fun markEntitySynced(table: String, recordId: String) {
             val metadata = localDb.syncMetadataDao().find(table, recordId) ?: return
