@@ -1089,6 +1089,7 @@ class FirestoreCloudRepository(
                 message = "يرجى تسجيل الدخول بحساب المدير أو الموظف لتفعيل الاتصال بالخادم"
             )
 
+        applyRemoteRegistryReset(localDb)
         ensureUserProfile(user.displayName ?: "مستخدم سجل الفهد", user.email ?: "")
         val tenantId = requireTenantId()
 
