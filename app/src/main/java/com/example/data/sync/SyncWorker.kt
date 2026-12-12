@@ -23,7 +23,7 @@ class SyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        // Sync is always enabled. Never clear the local queue when cloud auth is absent.
+        // Cloud sync is mandatory. Keep pending records intact and retry if the cloud session is absent.
         val db = AppDatabase.getInstance(applicationContext)
         if (FirebaseApp.getApps(applicationContext).isEmpty()) return Result.retry()
         if (FirebaseAuth.getInstance().currentUser == null) return Result.retry()
