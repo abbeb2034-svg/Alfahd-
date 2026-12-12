@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.provider.Settings
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -203,7 +204,10 @@ fun AppRoot() {
                     val firestore = FirebaseFirestore.getInstance(databaseId)
                     CloudSyncViewModel(
                         cloudRepo = FirestoreCloudRepository(firestore, firebaseAuth),
-                        currentUserId = uid
+                        currentUserId = uid,
+                        localDb = mainViewModel.localDb,
+                        deviceId = Settings.Secure.getString(app.contentResolver, Settings.Secure.ANDROID_ID)
+                            ?: "android-device"
                     )
                 }
             }
