@@ -140,7 +140,11 @@ class FirestoreCloudRepository(
                         it.getString("ownerUid") == tenantId &&
                             it.getString("deviceId") != deviceId
                     }
-                    .mapNotNull { it.getTimestamp("updatedAt")?.toDate()?.time }
+                    .mapNotNull { timestamp ->
+                        timestamp.getTimestamp("updatedAt")?.let {
+                            it.seconds * 1_000_000_000L + it.nanoseconds
+                        }
+                    }
                     .maxOrNull() ?: 0L
             }
         )
