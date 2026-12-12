@@ -1,8 +1,6 @@
 package com.example.data.repository
 
 import android.content.Context
-import android.net.ConnectivityManager
-import android.net.NetworkCapabilities
 import android.provider.Settings
 import androidx.room.withTransaction
 import com.example.data.local.*
@@ -1193,23 +1191,7 @@ class RegistryRepository(
         )
     }
 
-    private fun requireValidatedInternet() {
-        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val network = manager.activeNetwork
-            ?: throw IllegalStateException("لا يوجد اتصال بالإنترنت؛ لم يتم حفظ العملية")
-        val capabilities = manager.getNetworkCapabilities(network)
-        if (capabilities == null ||
-            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-            !capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        ) {
-            throw IllegalStateException("اتصال الإنترنت غير متاح؛ لم يتم حفظ العملية")
-        }
-    }
-
     private suspend fun markSyncPending(table: String, recordId: String) {
-        // Most repository mutations call this inside a Room transaction. If the internet
-        // disappears during the operation, throwing here rolls the transaction back.
-        requireValidatedInternet()
         val existing = db.syncMetadataDao().find(table, recordId)
         val item = SyncMetadataEntity(
             id = existing?.id ?: SecurityUtils.newUuid(),
