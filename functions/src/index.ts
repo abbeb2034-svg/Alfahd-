@@ -163,6 +163,63 @@ export const setEmployeeAccountActive = onCall({ region: REGION }, async (reques
   return { uid, active };
 });
 
+export const resetTenantRegistryData = onCall({ region: REGION }, async (request) => {
+  const { managerUid, tenantId } = await requireTenantManager(request);
+  const managerProfile = await db.collection("profiles").doc(managerUid).get();
+  const isBootstrap = request.auth?.token.email === BOOTSTRAP_ADMIN_EMAIL &&
+    request.auth?.token.email_verified === true;
+  if (!isBootstrap && managerProfile.get("role") !== "admin") {
+    throw new HttpsError("permission-denied", "تصفير بيانات السجل متاح لمدير الجهة فقط");
+  }
+
+  // Keep users, account credentials, settings, audit history, and aid program definitions.
+  // Remove registry data and dependent records for this tenant only.
+  const collections = [
+    "citizen_cards",
+    "identity_documents",
+    "aid_distributions",
+    "aid_beneficiaries",
+    "people",
+    "representatives",
+    "residential_squares",
+    "neighborhoods",
+    "sync_metadata"
+  ];
+  const deleted: Record<string, number> = {};
+  for (const collectionName of collections) {
+    let count = 0;
+    while (true) {
+      const page = await db.collection(collectionName)
+        .where("ownerUid", "==", tenantId)
+        .limit(400)
+        .get();
+      if (page.empty) break;
+      const batch = db.batch();
+      page.docs.forEach((doc) => batch.delete(doc.ref));
+      await batch.commit();
+      count += page.size;
+    }
+    deleted[collectionName] = count;
+  }
+
+  await db.collection("tenant_registry_state").doc(tenantId).set({
+    ownerUid: tenantId,
+    resetBy: managerUid,
+    resetAt: FieldValue.serverTimestamp()
+  });
+
+  await db.collection("audit_logs").doc("reset-" + randomUUID().replace(/-/g, "")).set({
+    ownerUid: tenantId,
+    actorUsername: managerProfile.get("username") ?? "مدير الجهة",
+    actionType: "RESET",
+    tableName: "registry_data",
+    summaryAr: "تصفير بيانات المواطنين والحارات والمربعات والبطاقات والملفات المرتبطة بها مع الاحتفاظ بحسابات المستخدمين وبرامج المساعدات.",
+    createdAt: FieldValue.serverTimestamp()
+  });
+
+  return { success: true, tenantId, deleted };
+});
+
 export const loginEmployee = onCall({ region: REGION }, async (request) => {
   const username = normalizedUsername(request.data?.username);
   const password = request.data?.password;
