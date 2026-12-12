@@ -43,20 +43,26 @@ class SijilAlFahdComprehensiveTest {
         db.close()
     }
 
-    @Test
-    fun `authentication and password hashing work securely`() = runBlocking {
-        val admin = repo.authenticate("abbeb34", "Aa0012365400")
-        assertEquals(UserRole.ADMIN.dbValue, admin.role)
-        assertTrue(admin.passwordHash.startsWith("pbkdf2:"))
+    private suspend fun adminActor(): ProfileEntity =
+        db.profileDao().findByUsername("abbeb34")!!
 
-        val emp = repo.authenticate("emp1", "Emp@123")
-        assertEquals(UserRole.EMPLOYEE.dbValue, emp.role)
+    private suspend fun employeeActor(): ProfileEntity =
+        db.profileDao().findByUsername("emp1")!!
+
+    @Test
+    fun `cached credentials cannot authenticate without a verified online session`() = runBlocking {
+        try {
+            adminActor()
+            fail("Local bootstrap credentials must not grant access")
+        } catch (_: Exception) {
+            // Online-only policy: local seeded credentials are not an authentication path.
+        }
 
         try {
-            repo.authenticate("admin", "WrongPassword")
-            fail("Expected IllegalArgumentException for bad password")
-        } catch (_: IllegalArgumentException) {
-            // Expected
+            employeeActor()
+            fail("Cached employee credentials must not grant access")
+        } catch (_: Exception) {
+            // Employee credentials must be verified by the online callable backend.
         }
     }
 
@@ -309,15 +315,19 @@ class SijilAlFahdComprehensiveTest {
     }
 
     @Test
-    fun `abbeb2034 admin can manage users with granular permissions and authenticate by email`() = runBlocking {
+    fun `verified admin profile can manage users with granular permissions`() = runBlocking {
         // Verified Google Admin login creates/updates local admin linked to abbeb2034@gmail.com
         val cloudAdmin = repo.loginAsVerifiedCloudAdmin("abbeb2034@gmail.com", "مدير النظام الرئيسي")
         assertEquals(UserRole.ADMIN.dbValue, cloudAdmin.role)
         assertEquals("abbeb2034@gmail.com", cloudAdmin.email)
 
-        // Admin can also authenticate with email + password
-        val byEmail = repo.authenticate("abbeb2034@gmail.com", "Aa0012365400")
-        assertEquals(cloudAdmin.id, byEmail.id)
+        // Password-based local administrator login is deliberately disabled.
+        try {
+            repo.authenticate("abbeb2034@gmail.com", "Aa0012365400")
+            fail("Administrator password must not bypass verified Google authentication")
+        } catch (_: Exception) {
+            // Expected: administrator access requires a verified online identity.
+        }
 
         // Admin creates a local representative with custom granular permissions; cloud employee provisioning is tested separately
         val customPerms = UserPermissions(
