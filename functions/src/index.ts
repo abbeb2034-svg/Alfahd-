@@ -110,7 +110,8 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
     const batch = db.batch();
     batch.create(usernameRef, {
       uid,
-      ownerUid: managerUid,
+      ownerUid: tenantId,
+      createdBy: managerUid,
       username,
       createdAt: FieldValue.serverTimestamp()
     });
@@ -128,7 +129,7 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
       updatedAt: FieldValue.serverTimestamp()
     });
     batch.create(credentialRef, {
-      ownerUid: managerUid,
+      ownerUid: tenantId,
       usernameKey: key,
       passwordHash: hashEmployeePassword(password),
       updatedAt: FieldValue.serverTimestamp()
@@ -140,7 +141,7 @@ export const createEmployeeAccount = onCall({ region: REGION }, async (request) 
     throw new HttpsError("internal", "تعذر إنشاء حساب الموظف؛ لم يتم حفظ الحساب");
   }
 
-  return { uid, username, fullName, permissions: allowed };
+  return { uid, username, fullName, role, isActive: active, ownerUid: tenantId, permissions: allowed };
 });
 
 export const setEmployeeAccountActive = onCall({ region: REGION }, async (request) => {
@@ -197,7 +198,7 @@ export const loginEmployee = onCall({ region: REGION }, async (request) => {
 
   const encodedHash = credential.get("passwordHash");
   if (!profile.exists || !credential.exists || profile.get("ownerUid") !== ownerUid ||
-      profile.get("isActive") !== true || profile.get("role") !== "employee" ||
+      profile.get("isActive") !== true || !["employee", "aqil", "representative"].includes(String(profile.get("role"))) ||
       typeof encodedHash !== "string" || !verifyEmployeePassword(password, encodedHash)) {
     throw new HttpsError("unauthenticated", "اسم المستخدم أو كلمة المرور غير صحيحة");
   }
@@ -205,9 +206,10 @@ export const loginEmployee = onCall({ region: REGION }, async (request) => {
   const user = await auth.getUser(uid);
   if (user.disabled) throw new HttpsError("permission-denied", "هذا الحساب معطّل. راجع المدير");
 
+  const accountRole = String(profile.get("role"));
   const customToken = await auth.createCustomToken(uid, {
     tenantId: ownerUid,
-    role: "employee"
+    role: accountRole
   });
   await attemptRef.set({ attempts: 0, windowStart: Timestamp.fromMillis(now), updatedAt: FieldValue.serverTimestamp() });
   await db.collection("profiles").doc(uid).update({ lastLoginAt: FieldValue.serverTimestamp() });
@@ -219,7 +221,7 @@ export const loginEmployee = onCall({ region: REGION }, async (request) => {
       username: profile.get("username"),
       fullName: profile.get("fullName"),
       phone: profile.get("phone") ?? "",
-      role: "employee",
+      role: accountRole,
       ownerUid,
       permissions: {
         canAddCitizen: profile.get("canAddCitizen") === true,
@@ -229,8 +231,8 @@ export const loginEmployee = onCall({ region: REGION }, async (request) => {
         canExport: profile.get("canExport") === true,
         canManageAid: profile.get("canManageAid") === true,
         canManageAreas: profile.get("canManageAreas") === true,
-        canManageUsers: false,
-        canBackupRestore: false
+        canManageUsers: profile.get("canManageUsers") === true,
+        canBackupRestore: profile.get("canBackupRestore") === true
       }
     }
   };
