@@ -17,6 +17,8 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 sealed interface CloudUiState<out T> {
     data object Loading : CloudUiState<Nothing>
@@ -93,11 +95,13 @@ class CloudSyncViewModel(
             initialValue = CloudUiState.Loading
         )
 
+    private val syncMutex = Mutex()
     private val _lastSyncMessage = MutableStateFlow<String?>(null)
     val lastSyncMessage: StateFlow<String?> = _lastSyncMessage.asStateFlow()
 
     fun syncNow(localDb: AppDatabase, onResult: (String) -> Unit = {}) {
         viewModelScope.launch {
+            if (!syncMutex.tryLock()) return@launch
             try {
                 val summary = cloudRepo.syncLocalDatabase(localDb)
                 _lastSyncMessage.value = summary.message
@@ -108,6 +112,8 @@ class CloudSyncViewModel(
                 val msg = e.message ?: "تعذرت المزامنة مع Firestore"
                 _lastSyncMessage.value = msg
                 onResult(msg)
+            } finally {
+                syncMutex.unlock()
             }
         }
     }
