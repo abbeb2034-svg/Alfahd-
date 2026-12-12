@@ -600,7 +600,8 @@ private fun AuthenticatedAppContent(
                             AidProgramsScreen(
                                 viewModel = viewModel,
                                 canManageAid = isAdmin || permissions.canManageAid,
-                                onOpenProgram = { progId -> navController.navigate(AidDetailRoute(progId)) }
+                                onOpenProgram = { progId -> navController.navigate(AidDetailRoute(progId)) },
+                                onCloudSync = performCloudSync
                             )
                         }
                         composable<AidDetailRoute> { entry ->
@@ -609,7 +610,8 @@ private fun AuthenticatedAppContent(
                                 programId = args.programId,
                                 viewModel = viewModel,
                                 canManageAid = isAdmin || permissions.canManageAid,
-                                onOpenDelivery = { progId -> navController.navigate(AidDeliveryRoute(progId)) }
+                                onOpenDelivery = { progId -> navController.navigate(AidDeliveryRoute(progId)) },
+                                onCloudSync = performCloudSync
                             )
                         }
                         composable<AidDeliveryRoute> { entry ->
