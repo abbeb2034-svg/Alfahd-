@@ -54,15 +54,9 @@ interface NeighborhoodDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(items: List<NeighborhoodEntity>)
 
-    @Query("DELETE FROM representatives")
-    suspend fun clearAll()
-
     @Query("UPDATE neighborhoods SET isDeleted = 1, updatedAt = :ts, syncStatus = 'Pending' WHERE id = :id")
     suspend fun softDelete(id: String, ts: Long = System.currentTimeMillis())
 
-    @Query("DELETE FROM neighborhoods")
-    suspend fun clearAll()
-    
     @Query("SELECT COUNT(*) FROM neighborhoods WHERE isDeleted = 0")
     fun observeCount(): Flow<Int>
 }
@@ -92,9 +86,6 @@ interface ResidentialSquareDao {
 
     @Query("UPDATE residential_squares SET isDeleted = 1, updatedAt = :ts, syncStatus = 'Pending' WHERE id = :id")
     suspend fun softDelete(id: String, ts: Long = System.currentTimeMillis())
-
-    @Query("DELETE FROM residential_squares")
-    suspend fun clearAll()
 
     @Query("SELECT COUNT(*) FROM residential_squares WHERE isDeleted = 0")
     fun observeCount(): Flow<Int>
@@ -169,9 +160,6 @@ interface PersonDao {
     @Query("SELECT * FROM people WHERE isDeleted = 0 AND idType = :idType AND nationalId = :nationalId AND nationalId != '' LIMIT 1")
     suspend fun findActiveByNationalId(idType: String, nationalId: String): PersonEntity?
 
-    @Query("DELETE FROM people")
-    suspend fun clearAll()
-
     @Query("SELECT COUNT(*) FROM people WHERE isDeleted = 0")
     fun observeTotalCount(): Flow<Int>
 
@@ -214,9 +202,6 @@ interface IdentityDocumentDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertAll(docs: List<IdentityDocumentEntity>)
 
-    @Query("DELETE FROM identity_documents")
-    suspend fun clearAll()
-
     @Query("DELETE FROM identity_documents WHERE personId = :personId")
     suspend fun deleteAllForPerson(personId: String)
 }
@@ -234,9 +219,6 @@ interface CitizenCardDao {
 
     @Query("SELECT * FROM citizen_cards WHERE id = :id LIMIT 1")
     suspend fun findById(id: String): CitizenCardEntity?
-
-    @Query("DELETE FROM citizen_cards")
-    suspend fun clearAll()
 
     @Query("SELECT * FROM citizen_cards WHERE personId = :personId AND status = 'ACTIVE' ORDER BY issueDate DESC LIMIT 1")
     suspend fun findActiveForPerson(personId: String): CitizenCardEntity?
@@ -277,14 +259,8 @@ interface AidDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertBeneficiaries(items: List<AidBeneficiaryEntity>)
 
-    @Query("DELETE FROM aid_beneficiaries")
-    suspend fun clearAllBeneficiaries()
-
     @Query("DELETE FROM aid_beneficiaries WHERE id = :id")
     suspend fun deleteBeneficiary(id: String)
-
-    @Query("DELETE FROM aid_distributions")
-    suspend fun clearAllDistributions()
 
     @Query("SELECT * FROM aid_distributions WHERE programId = :programId ORDER BY receivedAt DESC")
     fun observeDistributionsForProgram(programId: String): Flow<List<AidDistributionEntity>>
@@ -351,9 +327,6 @@ interface SyncMetadataDao {
 
     @Query("SELECT * FROM sync_metadata")
     suspend fun getAllRaw(): List<SyncMetadataEntity>
-
-    @Query("DELETE FROM sync_metadata")
-    suspend fun clearAll()
 
     @Query("SELECT * FROM sync_metadata WHERE entityTable = :table AND recordId = :recordId LIMIT 1")
     suspend fun find(table: String, recordId: String): SyncMetadataEntity?
