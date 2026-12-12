@@ -195,6 +195,13 @@ fun AidDetailScreen(
     val peopleMap = remember(people) { people.associateBy { it.id } }
     val distByPerson = remember(distributions) { distributions.associateBy { it.personId } }
     var showAddBeneficiariesDialog by remember { mutableStateOf(false) }
+    var autoOpenedBeneficiaryPicker by remember(programId) { mutableStateOf(false) }
+    LaunchedEffect(programId, beneficiaries.size, canManageAid) {
+        if (canManageAid && beneficiaries.isEmpty() && !autoOpenedBeneficiaryPicker) {
+            showAddBeneficiariesDialog = true
+            autoOpenedBeneficiaryPicker = true
+        }
+    }
 
     if (program == null) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
