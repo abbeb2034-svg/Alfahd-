@@ -336,6 +336,7 @@ private fun AuthenticatedAppContent(
         currentDest?.hasRoute<AqilsRoute>() == true -> "إدارة عقال الحارات"
         currentDest?.hasRoute<RepresentativesRoute>() == true -> "إدارة مندوبي المربعات"
         currentDest?.hasRoute<UsersRoute>() == true -> "المستخدمون والصلاحيات"
+        currentDest?.hasRoute<ChatRoute>() == true -> "المحادثات"
         currentDest?.hasRoute<AidProgramsRoute>() == true -> "المساعدات والإعانات"
         currentDest?.hasRoute<AidDetailRoute>() == true -> "المستفيدون والتوزيع"
         currentDest?.hasRoute<IdCardRoute>() == true -> "البطاقة التعريفية"
@@ -407,6 +408,7 @@ private fun AuthenticatedAppContent(
                                 DropdownMenuItem(text = { Text("لوحة التحكم") }, onClick = {}, enabled = false)
                                 DropdownMenuItem(text = { Text("الهوية البصرية") }, onClick = { go(SettingsRoute) })
                                 DropdownMenuItem(text = { Text("المستخدمون") }, onClick = { go(UsersRoute) })
+                                DropdownMenuItem(text = { Text("المحادثات الخاصة والمجموعات") }, onClick = { go(ChatRoute) })
                             }
                             }
                         }
@@ -582,12 +584,15 @@ private fun AuthenticatedAppContent(
                         composable<RepresentativesRoute> {
                             RepresentativesScreen(viewModel = viewModel)
                         }
+                        composable<ChatRoute> {
+                            ChatScreen(viewModel = viewModel, firestore = FirebaseFirestore.getInstance(context.getString(R.string.firestore_database_id)))
+                        }
                         composable<UsersRoute> {
                             UsersScreen(
                                 viewModel = viewModel,
                                 onProfileSaved = { savedProfile ->
                                     cloudSyncViewModel?.syncSingleProfile(savedProfile)
-                                        ?: viewModel.showMessage("تم الحفظ محلياً وستتم المزامنة عند توفر الاتصال")
+                                        ?: viewModel.showMessage("تعذر الاتصال بالخادم؛ لم يتم اعتماد التغيير")
                                 }
                             )
                         }
