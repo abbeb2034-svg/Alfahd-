@@ -591,8 +591,9 @@ private fun AuthenticatedAppContent(
                             UsersScreen(
                                 viewModel = viewModel,
                                 onProfileSaved = { savedProfile ->
-                                    cloudSyncViewModel?.syncSingleProfile(savedProfile)
-                                        ?: viewModel.showMessage("تعذر الاتصال بالخادم؛ لم يتم اعتماد التغيير")
+                                    if (savedProfile.syncStatus == "Synced") {
+                                        viewModel.showMessage("تم إنشاء حساب المستخدم وتفعيله على الخادم")
+                                    }
                                 }
                             )
                         }
