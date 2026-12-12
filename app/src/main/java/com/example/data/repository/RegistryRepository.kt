@@ -166,6 +166,30 @@ class RegistryRepository(
         DatabaseSeeder.ensureSeeded(db)
     }
 
+    suspend fun resetCitizenRegistry(actor: ProfileEntity) = withContext(Dispatchers.IO) {
+        if (UserRole.fromDb(actor.role) != UserRole.ADMIN) {
+            throw SecurityException("تصفير بيانات المواطنين والحارات متاح لمدير الجهة فقط")
+        }
+        FirebaseFunctions.getInstance("us-central1")
+            .getHttpsCallable("resetTenantRegistryData")
+            .call()
+            .await()
+        db.withTransaction {
+            val sql = db.openHelper.writableDatabase
+            listOf(
+                "citizen_cards",
+                "identity_documents",
+                "aid_distributions",
+                "aid_beneficiaries",
+                "people",
+                "representatives",
+                "residential_squares",
+                "neighborhoods"
+            ).forEach { table -> sql.execSQL("DELETE FROM $table") }
+            sql.execSQL("DELETE FROM sync_metadata WHERE entityTable != '__tenant_reset__'")
+        }
+    }
+
     // Authentication
     suspend fun authenticate(usernameOrEmail: String, password: String): ProfileEntity =
         withContext(Dispatchers.IO) {
