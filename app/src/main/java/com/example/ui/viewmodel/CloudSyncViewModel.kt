@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.data.local.AppDatabase
 import com.example.data.remote.CloudCitizen
 import com.example.data.remote.FirestoreCloudRepository
+import com.example.data.sync.SyncWorker
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -13,6 +14,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -25,8 +27,34 @@ sealed interface CloudUiState<out T> {
 
 class CloudSyncViewModel(
     private val cloudRepo: FirestoreCloudRepository,
-    private val currentUserId: String
+    private val currentUserId: String,
+    private val localDb: AppDatabase,
+    private val deviceId: String
 ) : ViewModel() {
+
+    init {
+        viewModelScope.launch {
+            var lastRemoteTimestamp = 0L
+            try {
+                cloudRepo.observeRemoteDeviceChanges(deviceId).collect { remoteTimestamp ->
+                    if (remoteTimestamp > lastRemoteTimestamp) {
+                        lastRemoteTimestamp = remoteTimestamp
+                        try {
+                            cloudRepo.pullRemoteChanges(localDb)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Realtime cloud refresh failed for $currentUserId", error)
+                        }
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Realtime change listener failed for $currentUserId", error)
+            }
+        }
+    }
 
     val cloudCitizensState: StateFlow<CloudUiState<List<CloudCitizen>>> = cloudRepo.observeCitizens()
         .map<List<CloudCitizen>, CloudUiState<List<CloudCitizen>>> { CloudUiState.Success(it) }
