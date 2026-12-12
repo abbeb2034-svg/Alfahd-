@@ -420,6 +420,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resetCitizenRegistryData(onDone: () -> Unit = {}) {
+        val actor = _currentUser.value ?: return
+        viewModelScope.launch {
+            _isBusy.value = true
+            try {
+                repo.resetCitizenRegistry(actor)
+                _snackbarMessage.value = "تم تصفير بيانات المواطنين والحارات والمربعات على الخادم"
+                onDone()
+            } catch (error: Exception) {
+                _snackbarMessage.value = error.message ?: "تعذر تصفير البيانات"
+            } finally {
+                _isBusy.value = false
+            }
+        }
+    }
+
     fun saveAidProgram(program: AidProgramEntity, onDone: () -> Unit) {
         val actor = _currentUser.value ?: return
         viewModelScope.launch {
