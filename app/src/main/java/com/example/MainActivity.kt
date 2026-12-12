@@ -10,11 +10,21 @@ import com.example.auth.attemptAutoSignIn
 import com.example.data.sync.SyncWorker
 import com.example.ui.AppRoot
 import com.example.ui.theme.SijilAlFahdTheme
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Disable Firestore's disk persistence: app data must be fetched from the server online.
+        runCatching {
+            FirebaseFirestore.getInstance(getString(R.string.firestore_database_id)).firestoreSettings =
+                FirebaseFirestoreSettings.Builder()
+                    .setPersistenceEnabled(false)
+                    .build()
+        }
 
         // Queue sync on every launch; WorkManager waits for internet automatically.
         SyncWorker.scheduleImmediateOnConnect(applicationContext)
