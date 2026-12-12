@@ -145,6 +145,8 @@ fun SettingsScreen(
     var gov by remember(settings.defaultGovernorate) { mutableStateOf(settings.defaultGovernorate) }
     var dist by remember(settings.defaultDistrict) { mutableStateOf(settings.defaultDistrict) }
     var landscapeDefault by remember(settings.defaultOrientation) { mutableStateOf(settings.defaultOrientation == "landscape") }
+    var showResetDialog by remember { mutableStateOf(false) }
+    var resetConfirmation by remember(showResetDialog) { mutableStateOf("") }
 
     val previewSettings = remember(
         settings,
@@ -359,6 +361,19 @@ fun SettingsScreen(
                         Spacer(Modifier.width(8.dp))
                         Text("تشغيل المزامنة الآن (${syncList.count { it.syncStatus != "Synced" }} معلق)")
                     }
+
+                    if (isAdmin) {
+                        OutlinedButton(
+                            onClick = { showResetDialog = true },
+                            enabled = !isBusy,
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            modifier = Modifier.fillMaxWidth().testTag("reset_registry_button")
+                        ) {
+                            Icon(Icons.Filled.DeleteForever, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("تصفير بيانات المواطنين والحارات والمربعات")
+                        }
+                    }
                 }
             }
         }
@@ -398,6 +413,39 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) showResetDialog = false },
+            title = { Text("تصفير بيانات الجهة؟") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "سيتم حذف جميع سجلات المواطنين والحارات والمربعات والبطاقات والوثائق وتخصيصات المستفيدين والتوزيعات من قاعدة البيانات السحابية لهذه الجهة، ثم تنظيفها من الأجهزة عند اتصالها. ستبقى حسابات المستخدمين وإعدادات الجهة وتعريفات برامج المساعدات وسجل التدقيق."
+                    )
+                    Text("هذا الإجراء نهائي ولا يمكن التراجع عنه. اكتب كلمة تصفير للتأكيد.")
+                    OutlinedTextField(
+                        value = resetConfirmation,
+                        onValueChange = { resetConfirmation = it },
+                        label = { Text("اكتب: تصفير") },
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.resetCitizenRegistryData { showResetDialog = false }
+                    },
+                    enabled = resetConfirmation.trim() == "تصفير" && !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text(if (isBusy) "جارٍ التصفير..." else "تأكيد الحذف النهائي") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }, enabled = !isBusy) { Text("إلغاء") }
+            }
+        )
     }
 }
 
