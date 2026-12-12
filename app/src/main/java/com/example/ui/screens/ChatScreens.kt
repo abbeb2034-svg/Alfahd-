@@ -62,6 +62,7 @@ fun ChatScreen(
     val currentUser by viewModel.currentUser.collectAsStateWithLifecycle()
     val uid = currentUser?.id.orEmpty()
     var chatUsers by remember { mutableStateOf<List<ChatUserItem>>(emptyList()) }
+    var tenantId by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
     var conversations by remember { mutableStateOf<List<ChatConversationItem>>(emptyList()) }
     var messages by remember { mutableStateOf<List<ChatMessageItem>>(emptyList()) }
@@ -74,9 +75,10 @@ fun ChatScreen(
     LaunchedEffect(uid, firestore) {
         if (uid.isBlank()) return@LaunchedEffect
         val authUser = FirebaseAuth.getInstance().currentUser ?: return@LaunchedEffect
-        val tenantId = authUser.getIdToken(false).await().claims["tenantId"] as? String ?: uid
+        val resolvedTenantId = authUser.getIdToken(false).await().claims["tenantId"] as? String ?: uid
+        tenantId = resolvedTenantId
         val registration = firestore.collection("profiles")
-            .whereEqualTo("ownerUid", tenantId)
+            .whereEqualTo("ownerUid", resolvedTenantId)
             .addSnapshotListener { snapshot, error ->
                 if (error == null) {
                     chatUsers = snapshot?.documents.orEmpty().map { doc ->
@@ -99,9 +101,10 @@ fun ChatScreen(
         }
     }
 
-    DisposableEffect(uid, firestore) {
-        if (uid.isBlank()) return@DisposableEffect onDispose { }
+    DisposableEffect(uid, tenantId, firestore) {
+        if (uid.isBlank() || tenantId.isBlank()) return@DisposableEffect onDispose { }
         val registration: ListenerRegistration = firestore.collection("chat_conversations")
+            .whereEqualTo("ownerUid", tenantId)
             .whereArrayContains("members", uid)
             .addSnapshotListener { snapshot, error ->
                 if (error != null) {
@@ -154,7 +157,7 @@ fun ChatScreen(
             try {
                 val user = FirebaseAuth.getInstance().currentUser
                     ?: error("يجب تسجيل الدخول أولاً")
-                val tenantId = user.getIdToken(false).await().claims["tenantId"] as? String ?: uid
+                val resolvedTenantId = user.getIdToken(false).await().claims["tenantId"] as? String ?: uid
                 val members = (selectedIds + uid).distinct()
                 val doc = firestore.collection("chat_conversations").document()
                 val finalTitle = if (type == "private") {
@@ -163,7 +166,7 @@ fun ChatScreen(
                 require(finalTitle.isNotBlank()) { "اكتب اسم المجموعة" }
                 doc.set(
                     mapOf(
-                        "ownerUid" to tenantId,
+                        "ownerUid" to resolvedTenantId,
                         "title" to finalTitle,
                         "type" to type,
                         "members" to members,
@@ -198,7 +201,7 @@ fun ChatScreen(
                 batch.set(
                     messageRef,
                     mapOf(
-                        "ownerUid" to (FirebaseAuth.getInstance().currentUser?.getIdToken(false)?.await()?.claims?.get("tenantId") as? String ?: uid),
+                        "ownerUid" to tenantId,
                         "conversationId" to conversation.id,
                         "senderUid" to uid,
                         "senderName" to (currentUser?.fullName ?: ""),
