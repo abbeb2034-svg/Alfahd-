@@ -33,6 +33,27 @@ class CloudSyncViewModel(
 
     init {
         viewModelScope.launch {
+            var lastTenantResetTimestamp = 0L
+            try {
+                cloudRepo.observeTenantResetTimestamp().collect { resetTimestamp ->
+                    if (resetTimestamp > lastTenantResetTimestamp) {
+                        lastTenantResetTimestamp = resetTimestamp
+                        try {
+                            cloudRepo.pullRemoteChanges(localDb)
+                        } catch (error: CancellationException) {
+                            throw error
+                        } catch (error: Exception) {
+                            Log.w(TAG, "Applying tenant registry reset failed for $currentUserId", error)
+                        }
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Log.w(TAG, "Tenant reset listener failed for $currentUserId", error)
+            }
+        }
+        viewModelScope.launch {
             var lastRemoteTimestamp = 0L
             try {
                 cloudRepo.observeRemoteDeviceChanges(deviceId).collect { remoteTimestamp ->
