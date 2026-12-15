@@ -172,40 +172,75 @@ export const resetTenantRegistryData = onCall({ region: REGION }, async (request
     throw new HttpsError("permission-denied", "تصفير بيانات السجل متاح لمدير الجهة فقط");
   }
 
-  // Keep users, account credentials, settings, audit history, and aid program definitions.
-  // Remove registry data and dependent records for this tenant only.
+  // Back up citizen-related records before deletion. Keep accounts, areas, representatives,
+  // settings, audit history, and aid program definitions intact.
+  const backupId = "registry-reset-" + randomUUID().replace(/-/g, "");
+  const backupRef = db.collection("tenant_registry_backups").doc(backupId);
+  await backupRef.set({
+    ownerUid: tenantId,
+    createdBy: managerUid,
+    createdAt: FieldValue.serverTimestamp(),
+    status: "IN_PROGRESS",
+    scope: ["people", "citizen_cards", "identity_documents", "aid_beneficiaries", "aid_distributions"]
+  });
+
   const collections = [
     "citizen_cards",
     "identity_documents",
     "aid_distributions",
     "aid_beneficiaries",
-    "people",
-    "representatives",
-    "residential_squares",
-    "neighborhoods",
-    "sync_metadata"
+    "people"
   ];
   const deleted: Record<string, number> = {};
+  const backedUp: Record<string, number> = {};
   for (const collectionName of collections) {
     let count = 0;
     while (true) {
       const page = await db.collection(collectionName)
         .where("ownerUid", "==", tenantId)
-        .limit(400)
+        .limit(200)
         .get();
       if (page.empty) break;
-      const batch = db.batch();
-      page.docs.forEach((doc) => batch.delete(doc.ref));
-      await batch.commit();
+
+      const backupBatch = db.batch();
+      page.docs.forEach((doc) => {
+        const backupDoc = backupRef.collection("collections").doc(collectionName)
+          .collection("documents").doc(doc.id);
+        backupBatch.set(backupDoc, {
+          originalId: doc.id,
+          originalData: doc.data(),
+          backedUpAt: FieldValue.serverTimestamp()
+        });
+      });
+      await backupBatch.commit();
+
+      const verify = await backupRef.collection("collections").doc(collectionName)
+        .collection("documents").get();
+      if (verify.size < count + page.size) {
+        throw new HttpsError("internal", "فشل التحقق من النسخة الاحتياطية؛ لم يتم حذف بيانات المواطنين");
+      }
+
+      const deleteBatch = db.batch();
+      page.docs.forEach((doc) => deleteBatch.delete(doc.ref));
+      await deleteBatch.commit();
       count += page.size;
     }
     deleted[collectionName] = count;
+    backedUp[collectionName] = count;
   }
+
+  await backupRef.update({
+    status: "COMPLETED",
+    completedAt: FieldValue.serverTimestamp(),
+    backedUp,
+    deleted
+  });
 
   await db.collection("tenant_registry_state").doc(tenantId).set({
     ownerUid: tenantId,
     resetBy: managerUid,
-    resetAt: FieldValue.serverTimestamp()
+    resetAt: FieldValue.serverTimestamp(),
+    backupId
   });
 
   await db.collection("audit_logs").doc("reset-" + randomUUID().replace(/-/g, "")).set({
@@ -213,7 +248,8 @@ export const resetTenantRegistryData = onCall({ region: REGION }, async (request
     actorUsername: managerProfile.get("username") ?? "مدير الجهة",
     actionType: "RESET",
     tableName: "registry_data",
-    summaryAr: "تصفير بيانات المواطنين والحارات والمربعات والبطاقات والملفات المرتبطة بها مع الاحتفاظ بحسابات المستخدمين وبرامج المساعدات.",
+    summaryAr: "حذف بيانات المواطنين والبطاقات والوثائق وسجلات الاستلام بعد إنشاء نسخة احتياطية، مع الاحتفاظ بحسابات المستخدمين والحارات والمربعات والممثلين وبرامج المساعدات.",
+    backupId,
     createdAt: FieldValue.serverTimestamp()
   });
 
