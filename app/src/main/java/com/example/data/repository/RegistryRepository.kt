@@ -183,12 +183,12 @@ class RegistryRepository(
                 "identity_documents",
                 "aid_distributions",
                 "aid_beneficiaries",
-                "people",
-                "representatives",
-                "residential_squares",
-                "neighborhoods"
+                "people"
             ).forEach { table -> sql.execSQL("DELETE FROM $table") }
-            sql.execSQL("DELETE FROM sync_metadata WHERE entityTable != '__tenant_reset__'")
+            sql.execSQL(
+                "DELETE FROM sync_metadata WHERE entityTable IN " +
+                    "('citizen_cards','identity_documents','aid_distributions','aid_beneficiaries','people')"
+            )
         }
     }
 
